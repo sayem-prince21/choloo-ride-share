@@ -1,0 +1,7 @@
+dist
+node_modules
+.expo
+coverage
+pnpm-lock.yaml
+**/generated
+apps/api/drizzle

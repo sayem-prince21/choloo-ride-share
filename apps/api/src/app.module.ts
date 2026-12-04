@@ -1,0 +1,37 @@
+import { Module } from '@nestjs/common'
+import { ConfigModule } from '@nestjs/config'
+import { LoggerModule } from 'nestjs-pino'
+import { validateEnv } from './config/env.js'
+import { DatabaseModule } from './infrastructure/database/database.module.js'
+import { RedisModule } from './infrastructure/redis/redis.module.js'
+import { AuthModule } from './modules/auth/auth.module.js'
+import { DispatchModule } from './modules/dispatch/dispatch.module.js'
+import { HealthModule } from './modules/health/health.module.js'
+import { LocationModule } from './modules/location/location.module.js'
+import { NotificationsModule } from './modules/notifications/notifications.module.js'
+import { PricingModule } from './modules/pricing/pricing.module.js'
+import { TripsModule } from './modules/trips/trips.module.js'
+import { UsersModule } from './modules/users/users.module.js'
+
+@Module({
+  imports: [
+    // Infrastructure: shared by every feature module.
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    LoggerModule.forRoot({
+      pinoHttp: { level: process.env.NODE_ENV === 'production' ? 'info' : 'debug' },
+    }),
+    DatabaseModule,
+    RedisModule,
+
+    // Feature modules: one per service in docs/architecture.md.
+    HealthModule,
+    AuthModule,
+    UsersModule,
+    NotificationsModule,
+    PricingModule,
+    LocationModule,
+    DispatchModule,
+    TripsModule,
+  ],
+})
+export class AppModule {}

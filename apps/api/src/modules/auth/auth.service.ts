@@ -1,0 +1,32 @@
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common'
+import { JwtService } from '@nestjs/jwt'
+import type { AuthSession } from '@choloo/types'
+import { SMS_SENDER } from '../notifications/sms-sender.js'
+import type { SmsSender } from '../notifications/sms-sender.js'
+import { UsersService } from '../users/users.service.js'
+import type { JwtPayload } from './auth.types.js'
+import { OtpService } from './otp.service.js'
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly otp: OtpService,
+    private readonly users: UsersService,
+    private readonly jwt: JwtService,
+    @Inject(SMS_SENDER) private readonly sms: SmsSender,
+  ) {}
+
+  async requestOtp(phone: string): Promise<void> {
+    const code = await this.otp.issue(phone)
+    await this.sms.send(phone, `Your Choloo code is ${code}. It expires in 5 minutes.`)
+  }
+
+  async verifyOtp(phone: string, code: string): Promise<AuthSession> {
+    const valid = await this.otp.verify(phone, code)
+    if (!valid) throw new UnauthorizedException('Wrong or expired code')
+
+    const user = await this.users.findOrCreateByPhone(phone)
+    const payload: JwtPayload = { sub: user.id, role: user.role }
+    return { accessToken: await this.jwt.signAsync(payload), user }
+  }
+}

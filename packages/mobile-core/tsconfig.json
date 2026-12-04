@@ -1,0 +1,8 @@
+{
+  "extends": "@choloo/config/tsconfig.react.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": []
+  },
+  "include": ["src"]
+}

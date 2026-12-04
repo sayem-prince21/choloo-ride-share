@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, typecheck, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm format:check
+
+      - run: pnpm turbo run lint typecheck test build
+
+  migrations:
+    name: Database migrations apply cleanly
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: choloo
+          POSTGRES_PASSWORD: choloo
+          POSTGRES_DB: choloo
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U choloo" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://choloo:choloo@localhost:5432/choloo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @choloo/types build
+      - run: pnpm --filter @choloo/api db:migrate

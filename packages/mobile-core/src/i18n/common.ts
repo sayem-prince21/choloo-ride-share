@@ -1,0 +1,31 @@
+/** Strings used by both apps. App-specific strings live in each app's src/shared/i18n.ts. */
+export const common = {
+  bn: {
+    'auth.phoneLabel': 'মোবাইল নম্বর',
+    'auth.phonePlaceholder': '01XXXXXXXXX',
+    'auth.sendCode': 'কোড পাঠান',
+    'auth.codeLabel': '৬ সংখ্যার কোড',
+    'auth.codeSentTo': '{{phone}} নম্বরে কোড পাঠানো হয়েছে',
+    'auth.signIn': 'সাইন ইন',
+    'auth.changeNumber': 'নম্বর বদলান',
+    'auth.wrongRole': 'এই নম্বর দিয়ে এই অ্যাপে সাইন ইন করা যাবে না।',
+    'common.wait': 'অপেক্ষা করুন…',
+    'common.signOut': 'সাইন আউট',
+    'error.network': 'ইন্টারনেট সংযোগ নেই। আবার চেষ্টা করুন।',
+    'error.generic': 'কিছু একটা ভুল হয়েছে। আবার চেষ্টা করুন।',
+  },
+  en: {
+    'auth.phoneLabel': 'Mobile number',
+    'auth.phonePlaceholder': '01XXXXXXXXX',
+    'auth.sendCode': 'Send code',
+    'auth.codeLabel': '6-digit code',
+    'auth.codeSentTo': 'Code sent to {{phone}}',
+    'auth.signIn': 'Sign in',
+    'auth.changeNumber': 'Change number',
+    'auth.wrongRole': 'This number cannot sign in to this app.',
+    'common.wait': 'Please wait…',
+    'common.signOut': 'Sign out',
+    'error.network': 'No internet connection. Please try again.',
+    'error.generic': 'Something went wrong. Please try again.',
+  },
+} satisfies Record<'bn' | 'en', Record<string, string>>

@@ -1,0 +1,33 @@
+{
+  "name": "@choloo/mobile-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Code shared by the rider and driver apps: API client, session, sign-in, i18n, UI.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@choloo/types": "workspace:*",
+    "@tanstack/react-query": "^5.108.4",
+    "expo-localization": "~58.0.5",
+    "expo-secure-store": "~58.0.3",
+    "i18next": "^27.2.11",
+    "react-i18next": "^18.0.3",
+    "zustand": "^5.1.0"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "@choloo/config": "workspace:*",
+    "@types/react": "^19.3.3",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "typescript": "~6.0.3"
+  }
+}
