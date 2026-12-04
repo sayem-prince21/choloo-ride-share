@@ -63,7 +63,7 @@ export const trips = pgTable(
     dropoffPoint: point('dropoff_point').notNull(),
     quotedFarePoisha: integer('quoted_fare_poisha').notNull(),
     distanceMeters: integer('distance_meters').notNull(),
-    requestedAt: createdAt(),
+    requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
     acceptedAt: timestamp('accepted_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),

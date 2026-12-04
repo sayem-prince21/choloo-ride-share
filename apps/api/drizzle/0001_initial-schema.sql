@@ -34,7 +34,7 @@ CREATE TABLE "trips" (
 	"dropoff_point" geometry(point) NOT NULL,
 	"quoted_fare_poisha" integer NOT NULL,
 	"distance_meters" integer NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"requested_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"accepted_at" timestamp with time zone,
 	"completed_at" timestamp with time zone,
 	"cancelled_at" timestamp with time zone

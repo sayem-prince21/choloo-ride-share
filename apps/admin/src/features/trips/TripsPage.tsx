@@ -1,5 +1,5 @@
 import { TRIP_STATUSES } from '@choloo/types'
-import type { TripStatus } from '@choloo/types'
+import type { TripStatus, VehicleType } from '@choloo/types'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { formatDateTime, formatKm, formatTaka } from '../../shared/lib/format'
@@ -7,6 +7,8 @@ import { listTrips } from './api'
 import { TripStatusBadge } from './TripStatusBadge'
 
 const REFRESH_EVERY_MS = 15_000
+
+const VEHICLE_LABELS: Record<VehicleType, string> = { bike: 'Bike', cng: 'CNG', car: 'Car' }
 
 export function TripsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -65,7 +67,7 @@ export function TripsPage() {
                   <td className="px-4 py-3">
                     {trip.pickup.address} → {trip.dropoff.address}
                   </td>
-                  <td className="px-4 py-3 capitalize">{trip.vehicleType}</td>
+                  <td className="px-4 py-3">{VEHICLE_LABELS[trip.vehicleType]}</td>
                   <td className="px-4 py-3">{formatKm(trip.distanceMeters)}</td>
                   <td className="px-4 py-3">{formatTaka(trip.quotedFare)}</td>
                   <td className="px-4 py-3">
