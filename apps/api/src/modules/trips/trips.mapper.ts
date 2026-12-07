@@ -1,10 +1,15 @@
-import type { Trip } from '@choloo/types'
+import type { DriverSummary, FareBreakdown, Trip } from '@choloo/types'
 import type { trips } from '../../infrastructure/database/schema.js'
 
 type TripRow = typeof trips.$inferSelect
 
+export interface TripExtras {
+  driver?: DriverSummary | null
+  riderRating?: number | null
+}
+
 /** Database row → API shape. PostGIS points are {x: longitude, y: latitude}. */
-export function toTrip(row: TripRow): Trip {
+export function toTrip(row: TripRow, extras: TripExtras = {}): Trip {
   return {
     id: row.id,
     riderId: row.riderId,
@@ -14,8 +19,24 @@ export function toTrip(row: TripRow): Trip {
     pickup: { address: row.pickupAddress, lat: row.pickupPoint.y, lng: row.pickupPoint.x },
     dropoff: { address: row.dropoffAddress, lat: row.dropoffPoint.y, lng: row.dropoffPoint.x },
     quotedFare: row.quotedFarePoisha,
+    fare: row.fareBreakdown ?? totalOnly(row.quotedFarePoisha),
+    driver: extras.driver ?? null,
+    riderRating: extras.riderRating ?? null,
     distanceMeters: row.distanceMeters,
     requestedAt: row.requestedAt.toISOString(),
     completedAt: row.completedAt?.toISOString() ?? null,
+  }
+}
+
+/** Trips made before breakdowns were stored only know their total. */
+function totalOnly(total: number): FareBreakdown {
+  return {
+    baseFare: total,
+    distanceFare: 0,
+    timeFare: 0,
+    surge: 0,
+    minimumFareAdjustment: 0,
+    rounding: 0,
+    total,
   }
 }

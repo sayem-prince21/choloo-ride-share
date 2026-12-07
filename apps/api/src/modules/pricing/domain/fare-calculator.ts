@@ -1,4 +1,4 @@
-import type { Poisha } from '@choloo/types'
+import type { FareBreakdown, Poisha } from '@choloo/types'
 import type { FareRule } from './fare-table.js'
 
 export interface FareInput {
@@ -10,9 +10,10 @@ export interface FareInput {
 
 /**
  * Pure function, no I/O: the same input always gives the same fare.
- * The result is rounded up to a whole taka, so riders never see poisha.
+ * Every line is a whole number of poisha and the lines add up to `total`,
+ * which is rounded up to a whole taka so riders never see poisha.
  */
-export function calculateFare(rule: FareRule, input: FareInput): Poisha {
+export function calculateFareBreakdown(rule: FareRule, input: FareInput): FareBreakdown {
   const { distanceMeters, durationSeconds, surgeMultiplier = 1 } = input
   if (distanceMeters < 0 || durationSeconds < 0) {
     throw new RangeError('Distance and duration cannot be negative')
@@ -21,9 +22,28 @@ export function calculateFare(rule: FareRule, input: FareInput): Poisha {
     throw new RangeError('Surge multiplier cannot lower the price below normal')
   }
 
-  const raw =
-    rule.baseFare + (rule.perKm * distanceMeters) / 1000 + (rule.perMinute * durationSeconds) / 60
+  const baseFare = Math.round(rule.baseFare)
+  const distanceFare = Math.round((rule.perKm * distanceMeters) / 1000)
+  const timeFare = Math.round((rule.perMinute * durationSeconds) / 60)
+  const normal = baseFare + distanceFare + timeFare
+  const surge = Math.round(normal * (surgeMultiplier - 1))
 
-  const fare = Math.max(raw * surgeMultiplier, rule.minimumFare)
-  return Math.ceil(fare / 100) * 100
+  const subtotal = normal + surge
+  const minimumFareAdjustment = Math.max(rule.minimumFare - subtotal, 0)
+  const beforeRounding = subtotal + minimumFareAdjustment
+  const total = Math.ceil(beforeRounding / 100) * 100
+
+  return {
+    baseFare,
+    distanceFare,
+    timeFare,
+    surge,
+    minimumFareAdjustment,
+    rounding: total - beforeRounding,
+    total,
+  }
+}
+
+export function calculateFare(rule: FareRule, input: FareInput): Poisha {
+  return calculateFareBreakdown(rule, input).total
 }

@@ -11,6 +11,8 @@ const EnvSchema = z.object({
   REDIS_URL: z.url(),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   JWT_EXPIRES_IN: z.string().default('7d'),
+  /** Optional. Without it, address search uses a small built-in list of Dhaka places. */
+  GOOGLE_MAPS_API_KEY: z.string().min(1).optional(),
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:5173')

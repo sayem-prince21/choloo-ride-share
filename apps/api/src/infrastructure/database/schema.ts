@@ -2,15 +2,25 @@
  * The whole database schema in one place. `pnpm db:generate` turns changes here
  * into a SQL migration under ./drizzle — review it, then `pnpm db:migrate`.
  */
-import { DRIVER_STATUSES, TRIP_STATUSES, USER_ROLES, VEHICLE_TYPES } from '@choloo/types'
+import type { FareBreakdown } from '@choloo/types'
+import {
+  DRIVER_STATUSES,
+  SAVED_PLACE_LABELS,
+  TRIP_STATUSES,
+  USER_ROLES,
+  VEHICLE_TYPES,
+} from '@choloo/types'
 import {
   geometry,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
+  smallint,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core'
@@ -39,6 +49,9 @@ export const drivers = pgTable('drivers', {
     .references(() => users.id, { onDelete: 'cascade' }),
   vehicleType: vehicleType('vehicle_type').notNull(),
   plateNumber: text('plate_number').notNull(),
+  vehicleModel: text('vehicle_model'),
+  vehicleColor: text('vehicle_color'),
+  photoUrl: text('photo_url'),
   licenseNumber: text('license_number').notNull(),
   /** BRTA ride-sharing enlistment certificate number. */
   brtaCertificateNumber: text('brta_certificate_number'),
@@ -62,6 +75,8 @@ export const trips = pgTable(
     dropoffAddress: text('dropoff_address').notNull(),
     dropoffPoint: point('dropoff_point').notNull(),
     quotedFarePoisha: integer('quoted_fare_poisha').notNull(),
+    /** Null only for trips created before breakdowns were stored. */
+    fareBreakdown: jsonb('fare_breakdown').$type<FareBreakdown>(),
     distanceMeters: integer('distance_meters').notNull(),
     requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
     acceptedAt: timestamp('accepted_at', { withTimezone: true }),
@@ -92,4 +107,63 @@ export const tripEvents = pgTable(
     createdAt: createdAt(),
   },
   (table) => [index('trip_events_trip_id_idx').on(table.tripId)],
+)
+
+/** One row per phone that should receive push notifications for a user. */
+export const deviceTokens = pgTable(
+  'device_tokens',
+  {
+    token: text('token').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    platform: varchar('platform', { length: 10 }).notNull(),
+    /** Language of the notification text: 'bn' or 'en'. */
+    language: varchar('language', { length: 2 }).notNull().default('bn'),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('device_tokens_user_id_idx').on(table.userId)],
+)
+
+/** A rider's rating of a driver after a completed trip. One per trip. */
+export const ratings = pgTable(
+  'ratings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    raterId: uuid('rater_id')
+      .notNull()
+      .references(() => users.id),
+    rateeId: uuid('ratee_id')
+      .notNull()
+      .references(() => users.id),
+    score: smallint('score').notNull(),
+    comment: text('comment'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('ratings_trip_rater_idx').on(table.tripId, table.raterId),
+    index('ratings_ratee_id_idx').on(table.rateeId),
+  ],
+)
+
+export const savedPlaceLabel = pgEnum('saved_place_label', SAVED_PLACE_LABELS)
+
+export const savedPlaces = pgTable(
+  'saved_places',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    label: savedPlaceLabel('label').notNull(),
+    name: text('name'),
+    address: text('address').notNull(),
+    point: point('point').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('saved_places_user_id_idx').on(table.userId)],
 )

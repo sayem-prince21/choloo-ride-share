@@ -1,5 +1,6 @@
 export * from './auth.js'
 export * from './location.js'
 export * from './money.js'
+export * from './realtime.js'
 export * from './trip.js'
 export * from './user.js'

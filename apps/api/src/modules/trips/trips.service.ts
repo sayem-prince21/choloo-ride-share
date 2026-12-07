@@ -6,14 +6,27 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common'
-import type { ListTripsQuery, RequestTripInput, Trip, TripStatus } from '@choloo/types'
-import { and, desc, eq, inArray } from 'drizzle-orm'
+import { REALTIME_EVENTS } from '@choloo/types'
+import type {
+  ListTripsQuery,
+  MyTripsQuery,
+  RateTripInput,
+  RequestTripInput,
+  Trip,
+  TripOffer,
+  TripStatus,
+} from '@choloo/types'
+import { and, desc, eq, inArray, lt } from 'drizzle-orm'
 import { haversineMeters } from '../../common/geo/haversine.js'
 import { DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
-import { tripEvents, trips } from '../../infrastructure/database/schema.js'
+import { ratings, tripEvents, trips } from '../../infrastructure/database/schema.js'
 import type { AuthUser } from '../auth/auth.types.js'
 import { DispatchService } from '../dispatch/dispatch.service.js'
+import { LocationService } from '../location/location.service.js'
+import { PushService } from '../notifications/push.service.js'
+import { tripStatusText } from '../notifications/trip-messages.js'
+import { RealtimeService } from '../realtime/realtime.service.js'
 import { PricingService } from '../pricing/pricing.service.js'
 import { UsersService } from '../users/users.service.js'
 import {
@@ -42,6 +55,9 @@ export class TripsService {
     private readonly pricing: PricingService,
     private readonly dispatch: DispatchService,
     private readonly users: UsersService,
+    private readonly realtime: RealtimeService,
+    private readonly push: PushService,
+    private readonly location: LocationService,
   ) {}
 
   async requestTrip(riderId: string, input: RequestTripInput): Promise<Trip> {
@@ -53,7 +69,7 @@ export class TripsService {
     if (active) throw new ConflictException('You already have a trip in progress')
 
     const distanceMeters = Math.round(haversineMeters(input.pickup, input.dropoff))
-    const quotedFarePoisha = this.pricing.quote(input.vehicleType, distanceMeters)
+    const fare = this.pricing.quote(input.vehicleType, distanceMeters)
 
     const row = await this.db.transaction(async (tx) => {
       const [created] = await tx
@@ -65,7 +81,8 @@ export class TripsService {
           pickupPoint: { x: input.pickup.lng, y: input.pickup.lat },
           dropoffAddress: input.dropoff.address,
           dropoffPoint: { x: input.dropoff.lng, y: input.dropoff.lat },
-          quotedFarePoisha,
+          quotedFarePoisha: fare.total,
+          fareBreakdown: fare,
           distanceMeters,
         })
         .returning()
@@ -76,10 +93,11 @@ export class TripsService {
       return created
     })
 
-    const candidates = await this.dispatch.findCandidates(input.pickup, input.vehicleType)
-    this.logger.log(`Trip ${row.id}: ${candidates.length} driver(s) nearby`)
-
-    return toTrip(row)
+    const [trip] = await this.hydrate([row])
+    if (!trip) throw new Error('Trip vanished after creation')
+    this.publish(trip, riderId)
+    await this.dispatch.offerTrip(trip)
+    return trip
   }
 
   /** Newest first. For the admin panel. */
@@ -90,7 +108,80 @@ export class TripsService {
       .where(query.status ? eq(trips.status, query.status) : undefined)
       .orderBy(desc(trips.requestedAt))
       .limit(query.limit)
-    return rows.map(toTrip)
+    return this.hydrate(rows)
+  }
+
+  /** The signed-in rider's or driver's trips, newest first, 20 per page. */
+  async listMine(user: AuthUser, query: MyTripsQuery): Promise<Trip[]> {
+    const owner = user.role === 'driver' ? trips.driverId : trips.riderId
+    const rows = await this.db
+      .select()
+      .from(trips)
+      .where(
+        and(
+          eq(owner, user.id),
+          query.before ? lt(trips.requestedAt, new Date(query.before)) : undefined,
+        ),
+      )
+      .orderBy(desc(trips.requestedAt))
+      .limit(query.limit)
+    return this.hydrate(rows)
+  }
+
+  /** The trip the user is in right now, if any. Apps call this on start-up. */
+  async findActive(user: AuthUser): Promise<Trip | null> {
+    const owner = user.role === 'driver' ? trips.driverId : trips.riderId
+    const [row] = await this.db
+      .select()
+      .from(trips)
+      .where(and(eq(owner, user.id), inArray(trips.status, [...ACTIVE_TRIP_STATUSES])))
+      .orderBy(desc(trips.requestedAt))
+      .limit(1)
+    if (!row) return null
+    return (await this.hydrate([row]))[0] ?? null
+  }
+
+  /** Open trips this driver was offered and that nobody has taken yet. */
+  async listOffers(driver: AuthUser): Promise<TripOffer[]> {
+    const vehicleType = await this.users.findApprovedDriverVehicle(driver.id)
+    if (!vehicleType) return []
+    const position = await this.location.getPosition(driver.id, vehicleType)
+    if (!position) return []
+
+    const open = await this.db
+      .select()
+      .from(trips)
+      .where(and(eq(trips.status, 'requested'), eq(trips.vehicleType, vehicleType)))
+      .orderBy(desc(trips.requestedAt))
+      .limit(20)
+    const offered: TripOffer[] = []
+    for (const trip of await this.hydrate(open)) {
+      if (!(await this.dispatch.wasOffered(trip.id, driver.id))) continue
+      offered.push({ trip, distanceToPickupMeters: this.dispatch.distanceToPickup(position, trip) })
+    }
+    return offered
+  }
+
+  /** The rider rates the driver of a completed trip. One rating per trip. */
+  async rate(tripId: string, rider: AuthUser, input: RateTripInput): Promise<Trip> {
+    const row = await this.findRow(tripId)
+    if (row.riderId !== rider.id) throw new NotFoundException('Trip not found')
+    if (row.status !== 'completed' || !row.driverId) {
+      throw new ConflictException('You can rate a trip only after it is completed')
+    }
+    const inserted = await this.db
+      .insert(ratings)
+      .values({
+        tripId,
+        raterId: rider.id,
+        rateeId: row.driverId,
+        score: input.score,
+        comment: input.comment ?? null,
+      })
+      .onConflictDoNothing()
+      .returning({ id: ratings.id })
+    if (inserted.length === 0) throw new ConflictException('You already rated this trip')
+    return (await this.hydrate([row]))[0] as Trip
   }
 
   async getTrip(tripId: string, user: AuthUser): Promise<Trip> {
@@ -98,14 +189,17 @@ export class TripsService {
     const isParticipant = row.riderId === user.id || row.driverId === user.id
     // "Not found" rather than "forbidden", so trip ids cannot be probed.
     if (!isParticipant && user.role !== 'admin') throw new NotFoundException('Trip not found')
-    return toTrip(row)
+    return (await this.hydrate([row]))[0] as Trip
   }
 
   /** A driver takes an open trip. Only the first driver to accept wins. */
   async accept(tripId: string, driver: AuthUser): Promise<Trip> {
     const row = await this.findRow(tripId)
     await this.assertApprovedDriverFor(driver.id, row)
-    return this.moveTo(row, 'accepted', driver.id, { driverId: driver.id })
+    const trip = await this.moveTo(row, 'accepted', driver.id, { driverId: driver.id })
+    await this.location.startFollowing(driver.id, trip.id, trip.riderId)
+    await this.dispatch.withdrawOffer(trip.id, driver.id)
+    return trip
   }
 
   async markDriverArrived(tripId: string, driver: AuthUser): Promise<Trip> {
@@ -123,7 +217,9 @@ export class TripsService {
   async complete(tripId: string, driver: AuthUser): Promise<Trip> {
     const row = await this.findRow(tripId)
     this.assertAssignedDriver(row, driver)
-    return this.moveTo(row, 'completed', driver.id)
+    const trip = await this.moveTo(row, 'completed', driver.id)
+    await this.location.stopFollowing(driver.id)
+    return trip
   }
 
   async cancel(tripId: string, user: AuthUser): Promise<Trip> {
@@ -131,7 +227,9 @@ export class TripsService {
     if (row.riderId !== user.id && row.driverId !== user.id) {
       throw new NotFoundException('Trip not found')
     }
-    return this.moveTo(row, 'cancelled', user.id)
+    const trip = await this.moveTo(row, 'cancelled', user.id)
+    if (row.status === 'requested') await this.dispatch.withdrawOffer(trip.id)
+    return trip
   }
 
   /**
@@ -166,7 +264,57 @@ export class TripsService {
     })
 
     if (!updated) throw new ConflictException('The trip changed meanwhile; refresh and try again')
-    return toTrip(updated)
+    const [trip] = await this.hydrate([updated])
+    if (!trip) throw new Error('Trip vanished after update')
+    this.publish(trip, actorId)
+    if (to === 'cancelled' && row.driverId === actorId) await this.location.stopFollowing(actorId)
+    return trip
+  }
+
+  /**
+   * Tells the rider and driver apps, live, that the trip changed, and pushes a
+   * notification to whoever did not make the change themselves.
+   */
+  private publish(trip: Trip, actorId: string): void {
+    const participants = [trip.riderId, ...(trip.driverId ? [trip.driverId] : [])]
+    this.realtime.toUsers(participants, REALTIME_EVENTS.tripUpdated, trip)
+
+    for (const userId of participants.filter((id) => id !== actorId)) {
+      const audience = userId === trip.riderId ? 'rider' : 'driver'
+      void this.push.notifyUsers(
+        [userId],
+        (language) => tripStatusText(trip.status, audience, language),
+        {
+          tripId: trip.id,
+          kind: 'trip',
+          status: trip.status,
+        },
+      )
+    }
+  }
+
+  /** Adds the driver's profile and the rider's rating to trip rows. */
+  private async hydrate(rows: TripRow[]): Promise<Trip[]> {
+    if (rows.length === 0) return []
+    const driverIds = [...new Set(rows.flatMap((row) => (row.driverId ? [row.driverId] : [])))]
+    const completedIds = rows.filter((row) => row.status === 'completed').map((row) => row.id)
+
+    const [drivers, given] = await Promise.all([
+      this.users.findDriverSummaries(driverIds),
+      completedIds.length
+        ? this.db
+            .select({ tripId: ratings.tripId, score: ratings.score })
+            .from(ratings)
+            .where(inArray(ratings.tripId, completedIds))
+        : [],
+    ])
+    const scoreByTrip = new Map(given.map((rating) => [rating.tripId, rating.score]))
+    return rows.map((row) =>
+      toTrip(row, {
+        driver: row.driverId ? (drivers.get(row.driverId) ?? null) : null,
+        riderRating: scoreByTrip.get(row.id) ?? null,
+      }),
+    )
   }
 
   private async findRow(tripId: string): Promise<TripRow> {

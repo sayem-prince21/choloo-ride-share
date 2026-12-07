@@ -1,8 +1,9 @@
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common'
-import { VEHICLE_TYPES } from '@choloo/types'
+import { REALTIME_EVENTS, VEHICLE_TYPES } from '@choloo/types'
 import type { Coordinates, DriverLocationUpdate, VehicleType } from '@choloo/types'
 import { Redis } from 'ioredis'
 import { REDIS } from '../../infrastructure/redis/redis.module.js'
+import { RealtimeService } from '../realtime/realtime.service.js'
 import { UsersService } from '../users/users.service.js'
 
 /** A driver who has not pinged for this long is treated as offline. */
@@ -12,6 +13,8 @@ const keys = {
   /** Redis GEO set of online drivers, one per vehicle type. */
   geo: (vehicleType: VehicleType) => `drivers:geo:${vehicleType}`,
   alive: (driverId: string) => `drivers:alive:${driverId}`,
+  /** The trip a driver is on, as JSON {tripId, riderId}; lets pings reach the rider without a DB query. */
+  activeTrip: (driverId: string) => `drivers:active-trip:${driverId}`,
 }
 
 export interface NearbyDriver {
@@ -28,6 +31,7 @@ export class LocationService {
   constructor(
     @Inject(REDIS) private readonly redis: Redis,
     private readonly users: UsersService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   async updateDriverLocation(driverId: string, update: DriverLocationUpdate): Promise<void> {
@@ -37,6 +41,37 @@ export class LocationService {
       .geoadd(keys.geo(vehicleType), update.lng, update.lat, driverId)
       .set(keys.alive(driverId), '1', 'EX', ALIVE_TTL_SECONDS)
       .exec()
+
+    const active = await this.redis.get(keys.activeTrip(driverId))
+    if (active) {
+      const { tripId, riderId } = JSON.parse(active) as { tripId: string; riderId: string }
+      this.realtime.toUser(riderId, REALTIME_EVENTS.driverPosition, {
+        tripId,
+        position: { lat: update.lat, lng: update.lng },
+        at: new Date().toISOString(),
+      })
+    }
+  }
+
+  /** From now until the trip ends, this driver's pings are forwarded to the rider. */
+  async startFollowing(driverId: string, tripId: string, riderId: string): Promise<void> {
+    await this.redis.set(
+      keys.activeTrip(driverId),
+      JSON.stringify({ tripId, riderId }),
+      'EX',
+      6 * 3600,
+    )
+  }
+
+  async stopFollowing(driverId: string): Promise<void> {
+    await this.redis.del(keys.activeTrip(driverId))
+  }
+
+  /** Last known position of an online driver, or null. */
+  async getPosition(driverId: string, vehicleType: VehicleType): Promise<Coordinates | null> {
+    const [position] = await this.redis.geopos(keys.geo(vehicleType), driverId)
+    if (!position) return null
+    return { lng: Number(position[0]), lat: Number(position[1]) }
   }
 
   async goOffline(driverId: string): Promise<void> {

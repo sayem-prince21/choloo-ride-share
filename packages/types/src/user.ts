@@ -23,3 +23,14 @@ export const VehicleTypeSchema = z.enum(VEHICLE_TYPES)
 
 export const DRIVER_STATUSES = ['offline', 'online', 'on_trip'] as const
 export type DriverStatus = (typeof DRIVER_STATUSES)[number]
+
+export const LANGUAGES = ['bn', 'en'] as const
+export type Language = (typeof LANGUAGES)[number]
+
+/** Body of POST /devices: registers this phone for push notifications. */
+export const RegisterDeviceSchema = z.object({
+  token: z.string().min(10).max(200),
+  platform: z.enum(['android', 'ios']),
+  language: z.enum(LANGUAGES).default('bn'),
+})
+export type RegisterDeviceInput = z.infer<typeof RegisterDeviceSchema>
