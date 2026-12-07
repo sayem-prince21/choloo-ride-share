@@ -22,6 +22,7 @@ const config: ExpoConfig = {
     'expo-router',
     'expo-secure-store',
     'expo-localization',
+    'expo-notifications',
     [
       'expo-location',
       {

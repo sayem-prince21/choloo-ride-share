@@ -1,11 +1,13 @@
 import { ApiError, Button, colors, spacing } from '@choloo/mobile-core'
-import type { Coordinates, Trip, VehicleType } from '@choloo/types'
-import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
+import type { Place, Trip, VehicleType } from '@choloo/types'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { router } from 'expo-router'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
 import MapView, { Marker } from 'react-native-maps'
-import { tripApi } from './api'
+import { placesApi, tripApi } from '../../shared/api'
+import { DestinationSearch } from '../places/DestinationSearch'
 import { useCurrentLocation } from './useCurrentLocation'
 import { VehiclePicker } from './VehiclePicker'
 
@@ -17,16 +19,22 @@ interface RequestTripScreenProps {
 }
 
 /**
- * Pickup = where the phone is. Destination = where the rider taps on the map.
- * Next step: a search box with place suggestions (Google Places or Barikoi).
+ * Pickup = where the phone is. Destination = a searched place, a saved Home/Work,
+ * or any point the rider taps on the map.
  */
 export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const location = useCurrentLocation()
-  const [destination, setDestination] = useState<Coordinates>()
+  const map = useRef<MapView>(null)
+  const [destination, setDestination] = useState<Place>()
   const [vehicleType, setVehicleType] = useState<VehicleType>('bike')
 
   const request = useMutation({ mutationFn: tripApi.request, onSuccess: onRequested })
+  const save = useMutation({
+    mutationFn: (label: 'home' | 'work') => placesApi.save({ label, place: destination as Place }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['saved-places'] }),
+  })
 
   if (location.status === 'loading') {
     return <ActivityIndicator style={styles.center} color={colors.brand} size="large" />
@@ -37,11 +45,16 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
 
   const pickup = location.coords
 
+  function choose(place: Place) {
+    setDestination(place)
+    map.current?.animateToRegion({ latitude: place.lat, longitude: place.lng, ...MAP_SPAN })
+  }
+
   function requestRide() {
     if (!destination) return
     request.mutate({
       pickup: { ...pickup, address: t('trip.currentLocation') },
-      dropoff: { ...destination, address: t('trip.pinnedPlace') },
+      dropoff: destination,
       vehicleType,
     })
   }
@@ -49,12 +62,13 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
   return (
     <View style={styles.container}>
       <MapView
+        ref={map}
         style={styles.map}
         initialRegion={{ latitude: pickup.lat, longitude: pickup.lng, ...MAP_SPAN }}
         showsUserLocation
         onPress={(event) => {
           const { latitude, longitude } = event.nativeEvent.coordinate
-          setDestination({ lat: latitude, lng: longitude })
+          setDestination({ lat: latitude, lng: longitude, address: t('trip.pinnedPlace') })
         }}
       >
         {destination && (
@@ -63,9 +77,28 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
       </MapView>
 
       <View style={styles.panel}>
-        <Text style={styles.message}>
-          {destination ? t('trip.destinationSet') : t('trip.whereTo')}
-        </Text>
+        <View style={styles.links}>
+          <Text style={styles.link} onPress={() => router.push('/history')}>
+            {t('history.title')}
+          </Text>
+          <Text style={styles.link} onPress={() => router.push('/places')}>
+            {t('places.title')}
+          </Text>
+        </View>
+
+        <DestinationSearch near={pickup} onPick={choose} />
+        <Text style={styles.message}>{destination ? destination.address : t('trip.whereTo')}</Text>
+        {destination && (
+          <View style={styles.saveRow}>
+            <Text style={styles.link} onPress={() => save.mutate('home')}>
+              {t('places.saveAsHome')}
+            </Text>
+            <Text style={styles.link} onPress={() => save.mutate('work')}>
+              {t('places.saveAsWork')}
+            </Text>
+          </View>
+        )}
+
         <VehiclePicker value={vehicleType} onChange={setVehicleType} />
         {request.error && (
           <Text style={styles.error}>
@@ -86,8 +119,11 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   map: { flex: 1 },
-  panel: { gap: spacing.md, padding: spacing.md, backgroundColor: colors.surface },
+  panel: { gap: spacing.sm, padding: spacing.md, backgroundColor: colors.surface },
+  links: { flexDirection: 'row', justifyContent: 'space-between' },
+  saveRow: { flexDirection: 'row', gap: spacing.lg },
+  link: { color: colors.brandDark, fontSize: 14, fontWeight: '600' },
   center: { flex: 1, textAlign: 'center', textAlignVertical: 'center', padding: spacing.lg },
-  message: { color: colors.text, fontSize: 16 },
+  message: { color: colors.text, fontSize: 15 },
   error: { color: colors.danger },
 })

@@ -14,18 +14,20 @@ become its own service later without rewriting its code.
 
 ## Backend modules (`apps/api/src/modules`)
 
-| Module          | Owns                                                  | Status          |
-| --------------- | ----------------------------------------------------- | --------------- |
-| `auth`          | OTP sign-in, JWT, the `@Auth()` guard                 | Working         |
-| `users`         | Accounts (rider, driver, admin)                       | Working         |
-| `trips`         | Trip lifecycle and its state machine; admin trip list | Working         |
-| `location`      | Live driver positions in Redis GEO                    | Working         |
-| `dispatch`      | Choosing which drivers get a trip offer               | Candidates only |
-| `pricing`       | Fare quotes (pure function, placeholder prices)       | Working         |
-| `notifications` | SMS (console in development), later push              | Dev only        |
-| `health`        | Liveness and readiness probes                         | Working         |
-| `payments`      | Cash, bKash/Nagad, ledger, payouts                    | Planned         |
-| `ratings`       | Ratings and complaints                                | Planned         |
+| Module          | Owns                                                   | Status       |
+| --------------- | ------------------------------------------------------ | ------------ |
+| `auth`          | OTP sign-in, JWT, the `@Auth()` guard                  | Working      |
+| `users`         | Accounts (rider, driver, admin)                        | Working      |
+| `trips`         | Trip lifecycle and its state machine; admin trip list  | Working      |
+| `location`      | Live driver positions in Redis GEO                     | Working      |
+| `dispatch`      | Offering a trip to nearby drivers, withdrawing it      | Working      |
+| `realtime`      | Socket.IO: live trip, offer and driver-position events | Working      |
+| `places`        | Address search (cached) and saved Home/Work places     | Working      |
+| `pricing`       | Fare quotes (pure function, placeholder prices)        | Working      |
+| `notifications` | SMS (console in development) and Expo push, bn/en text | SMS dev only |
+| `health`        | Liveness and readiness probes                          | Working      |
+| `payments`      | Cash, bKash/Nagad, ledger, payouts                     | Planned      |
+| `ratings`       | Rider → driver ratings live in `trips` for now         | Basic        |
 
 Inside a module:
 
@@ -45,12 +47,39 @@ modules/trips/
 2. `TripsService` refuses if the rider already has an active trip, quotes the fare through
    `PricingService`, and saves the trip plus a `trip_events` row in one transaction.
 3. `DispatchService` asks `LocationService` for online drivers within 3 km (Redis
-   `GEOSEARCH`) and ranks them.
+   `GEOSEARCH`), ranks them, and offers the trip to up to five of them at once: a
+   `trip:offered` socket event plus a push notification. The offered driver ids are kept in
+   Redis for two minutes.
 4. A driver calls `POST /trips/:id/accept`. The update only succeeds
    `WHERE status = 'requested'`, so when two drivers accept at once exactly one wins and the
-   other gets `409 Conflict`.
-5. The driver moves the trip through `driver_arrived → in_progress → completed`. Every move is
+   other gets `409 Conflict`. The other drivers receive `trip:offer-withdrawn`.
+5. From then on the driver's location pings are forwarded to the rider as
+   `trip:driver-position`, and every status change reaches both apps as `trip:updated`
+   (plus a push to whoever did not make the change).
+6. The driver moves the trip through `driver_arrived → in_progress → completed`. Every move is
    checked by the state machine and recorded in `trip_events`.
+7. After completion the rider can rate the driver once (`POST /trips/:id/rating`).
+
+## Realtime and push
+
+- **Sockets.** `RealtimeService` runs Socket.IO on the API's HTTP server at path `/realtime`.
+  A socket must present the same JWT as the REST API (`auth: { token }`) and joins a private
+  room `user:<id>`. The Redis adapter lets several API instances share rooms. Event names
+  and payloads are in `packages/types/src/realtime.ts`.
+- **Push.** Apps register their Expo push token with `POST /devices`. `PushService` sends
+  through the `PushSender` port (Expo today). A failed push is logged and never fails the
+  trip action that caused it. Push needs an EAS project id in the app config; without one
+  the apps simply skip registration.
+- **Apps never trust sockets alone.** On start-up they call `GET /trips/active` (and drivers
+  `GET /trips/offers`) so a missed event cannot leave a screen stale.
+
+## Places
+
+`GET /places/search` goes through the `PlacesProvider` port. With `GOOGLE_MAPS_API_KEY` set
+it uses Google Places (New) Text Search biased to Dhaka; without a key it falls back to a
+small built-in list of Dhaka landmarks. Results are cached in Redis for 24 hours because the
+provider charges per request. Saved places (`/places/saved`) hold one Home, one Work and up
+to ten others per rider.
 
 ## Decisions and why
 
@@ -69,12 +98,12 @@ modules/trips/
 
 ## What to build next
 
-1. **Trip offers.** Store an offer per candidate, push it to the driver, and use a BullMQ
-   delayed job to move to the next driver after 15 seconds.
-2. **Realtime.** A Socket.IO gateway (with the Redis adapter) to replace the 5-second polling
-   in the rider app and to receive driver locations.
-3. **Places and routes.** Place search and road distance/ETA from Google Maps or Barikoi, so
-   fares use real road distance instead of straight-line distance.
+1. **Sequential offers.** Offer to one driver at a time with a BullMQ delayed job (15 s), then
+   widen the radius, instead of offering to five at once.
+2. **Routes.** Road distance/ETA from Google Maps or Barikoi, so fares use real road
+   distance instead of straight-line distance.
+3. **Driver onboarding.** An admin screen to approve drivers and upload profile photos
+   (`photo_url`, `vehicle_model`, `vehicle_color` exist but are filled by SQL for now).
 4. **Refresh tokens** so access tokens can be short-lived.
 5. **Payments** and **ratings** modules.
 6. A real SMS provider behind the `SmsSender` interface.

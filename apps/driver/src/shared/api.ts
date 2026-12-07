@@ -1,4 +1,9 @@
-import { createAuthApi, createHttpClient } from '@choloo/mobile-core'
+import {
+  createAuthApi,
+  createHttpClient,
+  createRealtimeClient,
+  createTripApi,
+} from '@choloo/mobile-core'
 import { useSession } from './session'
 
 const url = process.env.EXPO_PUBLIC_API_URL
@@ -12,3 +17,5 @@ export const http = createHttpClient({
 })
 
 export const authApi = createAuthApi(http)
+export const tripApi = createTripApi(http)
+export const realtime = createRealtimeClient(API_BASE_URL)

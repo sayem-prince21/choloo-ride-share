@@ -65,6 +65,8 @@ pnpm dev                                    # API on :3000, admin on :5173
 ```
 
 In development the API does not send real SMS: sign-in codes are printed in the API log.
+Address search works without any key (a built-in list of Dhaka places); set
+`GOOGLE_MAPS_API_KEY` in `apps/api/.env` for real search.
 
 ### Mobile apps
 
@@ -84,7 +86,8 @@ There is no admin UI for this yet. After the person signs in once:
 UPDATE users SET role = 'admin' WHERE phone = '017XXXXXXXX';
 ```
 
-Drivers also need a row in `drivers` with `approved_at` set.
+Drivers also need a row in `drivers` with `approved_at` set. Fill `vehicle_model`,
+`vehicle_color` and `photo_url` too: riders see them on the driver card.
 
 ## Everyday commands
 

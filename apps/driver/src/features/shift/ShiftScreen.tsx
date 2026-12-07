@@ -1,8 +1,9 @@
 import { Button, colors, spacing } from '@choloo/mobile-core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { StyleSheet, Text, View } from 'react-native'
+import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSession } from '../../shared/session'
+import { OffersList } from '../trip/OffersList'
 import { isOnShift, startShift, stopShift } from './shift'
 
 const SHIFT_QUERY_KEY = ['shift']
@@ -26,11 +27,13 @@ export function ShiftScreen() {
   const permissionDenied = goOnline.data === 'permission-denied'
 
   return (
-    <View style={styles.container}>
+    <ScrollView contentContainerStyle={styles.container}>
       <View style={[styles.dot, isOnline ? styles.dotOnline : styles.dotOffline]} />
       <Text style={styles.title}>{isOnline ? t('shift.online') : t('shift.offline')}</Text>
       <Text style={styles.hint}>{isOnline ? t('shift.onlineHint') : t('shift.offlineHint')}</Text>
       {permissionDenied && <Text style={styles.error}>{t('shift.needPermission')}</Text>}
+
+      {isOnline && <OffersList />}
 
       <Button
         label={isOnline ? t('shift.goOffline') : t('shift.goOnline')}
@@ -46,12 +49,12 @@ export function ShiftScreen() {
           await signOut()
         }}
       />
-    </View>
+    </ScrollView>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', gap: spacing.md, padding: spacing.lg },
+  container: { flexGrow: 1, justifyContent: 'center', gap: spacing.md, padding: spacing.lg },
   dot: { width: 20, height: 20, borderRadius: 10, alignSelf: 'center' },
   dotOnline: { backgroundColor: colors.brand },
   dotOffline: { backgroundColor: colors.border },

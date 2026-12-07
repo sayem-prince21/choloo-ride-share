@@ -1,0 +1,100 @@
+import { ApiError, Button, colors, formatTaka, spacing, tripKey } from '@choloo/mobile-core'
+import type { Language } from '@choloo/mobile-core'
+import type { Place, Trip } from '@choloo/types'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useTranslation } from 'react-i18next'
+import { tripApi } from '../../shared/api'
+
+const CANCELLABLE: Trip['status'][] = ['accepted', 'driver_arrived']
+
+/** The trip the driver is on: where to go, and the one button for the next step. */
+export function DriverTripScreen({ trip, onDismiss }: { trip: Trip; onDismiss: () => void }) {
+  const { t, i18n } = useTranslation()
+  const queryClient = useQueryClient()
+
+  const step = useMutation({
+    mutationFn: (action: 'arrived' | 'start' | 'complete' | 'cancel') => tripApi[action](trip.id),
+    onSuccess: (updated) => queryClient.setQueryData(tripKey(updated.id), updated),
+  })
+
+  const heading: Place = trip.status === 'in_progress' ? trip.dropoff : trip.pickup
+  const finished = trip.status === 'completed' || trip.status === 'cancelled'
+  const next = NEXT_ACTION[trip.status]
+
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <Text style={styles.status}>{t(`driverTrip.status.${trip.status}`)}</Text>
+      <Text style={styles.fare}>{formatTaka(trip.fare.total, i18n.language as Language)}</Text>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>{t('driverTrip.pickup')}</Text>
+        <Text style={styles.address}>{trip.pickup.address}</Text>
+        <Text style={styles.label}>{t('driverTrip.dropoff')}</Text>
+        <Text style={styles.address}>{trip.dropoff.address}</Text>
+      </View>
+
+      {!finished && (
+        <Button
+          label={t('driverTrip.navigate')}
+          variant="secondary"
+          onPress={() => navigateTo(heading)}
+        />
+      )}
+      {next && (
+        <Button
+          label={t(`driverTrip.action.${next}`)}
+          onPress={() => step.mutate(next)}
+          loading={step.isPending}
+        />
+      )}
+      {CANCELLABLE.includes(trip.status) && (
+        <Button
+          label={t('driverTrip.cancel')}
+          variant="secondary"
+          onPress={() => step.mutate('cancel')}
+          disabled={step.isPending}
+        />
+      )}
+      {finished && <Button label={t('trip.done')} onPress={onDismiss} />}
+      {step.error && (
+        <Text style={styles.error}>
+          {step.error instanceof ApiError ? step.error.message : t('error.generic')}
+        </Text>
+      )}
+    </ScrollView>
+  )
+}
+
+const NEXT_ACTION: Partial<Record<Trip['status'], 'arrived' | 'start' | 'complete'>> = {
+  accepted: 'arrived',
+  driver_arrived: 'start',
+  in_progress: 'complete',
+}
+
+/** Opens the phone's maps app with turn-by-turn directions. */
+function navigateTo(place: Place): void {
+  const target = `${place.lat},${place.lng}`
+  const url =
+    Platform.OS === 'ios'
+      ? `http://maps.apple.com/?daddr=${target}`
+      : `google.navigation:q=${target}`
+  void Linking.openURL(url)
+}
+
+const styles = StyleSheet.create({
+  container: { gap: spacing.md, padding: spacing.lg },
+  status: { color: colors.text, fontSize: 24, fontWeight: '700', textAlign: 'center' },
+  fare: { color: colors.brandDark, fontSize: 30, fontWeight: '700', textAlign: 'center' },
+  card: {
+    gap: spacing.xs,
+    padding: spacing.md,
+    borderRadius: 10,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  label: { color: colors.muted, fontSize: 13, marginTop: spacing.xs },
+  address: { color: colors.text, fontSize: 17 },
+  error: { color: colors.danger, textAlign: 'center' },
+})
