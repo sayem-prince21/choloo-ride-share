@@ -1,7 +1,10 @@
 import { NavLink, Outlet } from 'react-router'
 import { useSession } from '../features/auth/session'
 
-const NAV_ITEMS = [{ to: '/trips', label: 'Trips' }]
+const NAV_ITEMS = [
+  { to: '/admin/trips', label: 'Trips' },
+  { to: '/', label: 'Rider view' },
+]
 
 export function AppLayout() {
   const phone = useSession((state) => state.session?.user.phone)
@@ -17,6 +20,7 @@ export function AppLayout() {
               <NavLink
                 key={item.to}
                 to={item.to}
+                end={item.to === '/'}
                 className={({ isActive }) =>
                   isActive ? 'font-medium text-slate-900' : 'text-slate-500 hover:text-slate-900'
                 }

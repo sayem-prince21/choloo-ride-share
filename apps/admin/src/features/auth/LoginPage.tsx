@@ -23,7 +23,7 @@ export function LoginPage() {
     },
   })
 
-  if (session?.user.role === 'admin') return <Navigate to="/" replace />
+  if (session?.user.role === 'admin') return <Navigate to="/admin/trips" replace />
 
   const codeSent = sendCode.isSuccess
   const notAdmin = checkCode.isSuccess && checkCode.data.user.role !== 'admin'

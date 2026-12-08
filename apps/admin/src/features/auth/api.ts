@@ -6,5 +6,8 @@ export function requestOtp(input: RequestOtpInput): Promise<void> {
 }
 
 export function verifyOtp(input: VerifyOtpInput): Promise<AuthSession> {
-  return http('/auth/otp/verify', { method: 'POST', body: JSON.stringify(input) })
+  return http('/auth/otp/verify', {
+    method: 'POST',
+    body: JSON.stringify({ ...input, role: 'admin' }),
+  })
 }

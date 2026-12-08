@@ -1,16 +1,15 @@
 {
   "name": "choloo-ride-share",
   "private": true,
-  "packageManager": "pnpm@10.28.0",
   "engines": {
     "node": ">=22.12"
   },
   "scripts": {
-    "dev": "turbo run dev",
-    "build": "turbo run build",
-    "lint": "turbo run lint",
-    "typecheck": "turbo run typecheck",
-    "test": "turbo run test",
+    "dev": "npm run build --workspace=packages/types && npm run dev --workspace=apps/admin",
+    "build": "npm run build --workspace=packages/types && npm run build --workspace=apps/admin",
+    "lint": "npm run lint --workspace=packages/types && npm run lint --workspace=apps/admin && npm run lint --workspace=apps/api",
+    "typecheck": "npm run typecheck --workspace=packages/types && npm run typecheck --workspace=apps/admin && npm run typecheck --workspace=apps/api",
+    "test": "npm run test --workspace=apps/admin && npm run test --workspace=apps/api",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:up": "docker compose -f infra/docker/docker-compose.yml up -d",
@@ -25,5 +24,19 @@
     "turbo": "^2.11.13",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0"
-  }
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "overrides": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "trustedDependencies": [
+    "@nestjs/core",
+    "@swc/core",
+    "esbuild",
+    "unrs-resolver"
+  ]
 }

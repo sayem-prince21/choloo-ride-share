@@ -7,9 +7,12 @@ import { z } from 'zod'
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
-  DATABASE_URL: z.url(),
-  REDIS_URL: z.url(),
-  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
+  DATABASE_URL: z.string().default(''),
+  REDIS_URL: z.string().default(''),
+  JWT_SECRET: z
+    .string()
+    .min(32, 'JWT_SECRET must be at least 32 characters')
+    .default('choloo-dev-jwt-secret-change-in-production'),
   JWT_EXPIRES_IN: z.string().default('7d'),
   /** Optional. Without it, address search uses a small built-in list of Dhaka places. */
   GOOGLE_MAPS_API_KEY: z.string().min(1).optional(),

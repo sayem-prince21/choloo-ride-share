@@ -1,7 +1,7 @@
 {
   "extends": "@choloo/config/tsconfig.react.json",
   "compilerOptions": {
-    "types": ["vite/client"]
+    "types": ["vite/client", "google.maps"]
   },
   "include": ["src", "vite.config.ts"]
 }
