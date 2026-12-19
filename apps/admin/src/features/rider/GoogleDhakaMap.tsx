@@ -17,7 +17,13 @@ import {
   nearestDhakaArea,
 } from './fare'
 import { useRiderI18n } from './i18n'
-import { formatRoadDuration, interpolateAlongPath, reverseGeocodeDhaka } from './routing'
+import {
+  computeHeadingDeg,
+  formatRoadDuration,
+  reverseGeocodeDhaka,
+  snapPointToPath,
+  splitPathAtProgress,
+} from './routing'
 
 export interface RouteMetrics {
   distanceMeters: number
@@ -26,6 +32,7 @@ export interface RouteMetrics {
 
 interface GoogleDhakaMapProps {
   apiKey: string
+  mapId?: string
   pickup: Place
   dropoff?: Place
   pickMode?: 'pickup' | 'dropoff'
@@ -33,7 +40,14 @@ interface GoogleDhakaMapProps {
   onPickPlace?: (place: Place) => void
   onRefinePlace?: (target: 'pickup' | 'dropoff', place: Place) => void
   onRouteMetrics?: (metrics: RouteMetrics | null) => void
+  onLiveProgressChange?: (progress: number) => void
+  onFallback?: () => void
   tripStatus?: TripStatus
+  liveProgress?: number
+  useLiveGps?: boolean
+  gpsCoords?: [number, number] | null
+  gpsErrorKey?: string | null
+  onToggleLiveGps?: () => void
   vehicleType?: VehicleType
   interactive?: boolean
 }
@@ -81,6 +95,9 @@ function RouteLayer({
   const travelMode: google.maps.TravelModeString =
     vehicleType === 'bike' ? 'TWO_WHEELER' : 'DRIVING'
 
+  const hideBasePolyline =
+    tripStatus === 'in_progress' || tripStatus === 'completed' || tripStatus === 'accepted'
+
   useEffect(() => {
     if (destLat == null || destLng == null) {
       polylinesRef.current.forEach((p) => p.setMap(null))
@@ -99,7 +116,7 @@ function RouteLayer({
     const requestKey = `${originLat.toFixed(5)},${originLng.toFixed(5)}->${destLat.toFixed(5)},${destLng.toFixed(5)}:${travelMode}`
     if (lastFetchedKeyRef.current === requestKey) {
       polylinesRef.current.forEach((p) => {
-        if (p.getMap() !== map) p.setMap(map)
+        p.setMap(hideBasePolyline ? null : map)
       })
       return
     }
@@ -138,7 +155,12 @@ function RouteLayer({
             requestKey,
             distanceMeters: Math.max(
               800,
-              Math.round(haversineMeters({ lat: originLat, lng: originLng }, { lat: destLat, lng: destLng })),
+              Math.round(
+                haversineMeters(
+                  { lat: originLat, lng: originLng },
+                  { lat: destLat, lng: destLng },
+                ),
+              ),
             ),
             durationSeconds: 300,
             pathCoords: [],
@@ -156,7 +178,7 @@ function RouteLayer({
             strokeOpacity: tripStatus === 'requested' ? 0.72 : 0.94,
             strokeWeight: 6,
           })
-          polyline.setMap(map)
+          polyline.setMap(hideBasePolyline ? null : map)
         })
         polylinesRef.current = newPolylines
 
@@ -200,7 +222,12 @@ function RouteLayer({
           requestKey,
           distanceMeters: Math.max(
             800,
-            Math.round(haversineMeters({ lat: originLat, lng: originLng }, { lat: destLat, lng: destLng })),
+            Math.round(
+              haversineMeters(
+                { lat: originLat, lng: originLng },
+                { lat: destLat, lng: destLng },
+              ),
+            ),
           ),
           durationSeconds: 300,
           pathCoords: [],
@@ -215,7 +242,7 @@ function RouteLayer({
     return () => {
       cancelled = true
     }
-  }, [routesLib, map, originLat, originLng, destLat, destLng, travelMode, tripStatus])
+  }, [routesLib, map, originLat, originLng, destLat, destLng, travelMode, tripStatus, hideBasePolyline])
 
   useEffect(() => {
     return () => {
@@ -227,16 +254,134 @@ function RouteLayer({
   return null
 }
 
+function ProgressPolylineLayer({
+  pickup,
+  pathCoords,
+  tripStatus,
+  effectiveProgress,
+  followVehicle,
+  driverCoords,
+}: {
+  pickup: Place
+  pathCoords: [number, number][]
+  tripStatus?: TripStatus
+  effectiveProgress: number
+  followVehicle: boolean
+  driverCoords: google.maps.LatLngLiteral | null
+}) {
+  const map = useMap()
+  const traveledRef = useRef<google.maps.Polyline | null>(null)
+  const remainingRef = useRef<google.maps.Polyline | null>(null)
+
+  useEffect(() => {
+    if (!map) return
+
+    const ensurePolyline = (
+      ref: React.MutableRefObject<google.maps.Polyline | null>,
+      options: google.maps.PolylineOptions,
+    ) => {
+      if (!ref.current) {
+        ref.current = new google.maps.Polyline(options)
+      } else {
+        ref.current.setOptions(options)
+      }
+      if (ref.current.getMap() !== map) ref.current.setMap(map)
+    }
+
+    const hideAll = () => {
+      traveledRef.current?.setMap(null)
+      remainingRef.current?.setMap(null)
+    }
+
+    if (pathCoords.length < 2) {
+      hideAll()
+      return
+    }
+
+    if (tripStatus === 'in_progress') {
+      const split = splitPathAtProgress(pathCoords, effectiveProgress)
+      if (!split) {
+        hideAll()
+        return
+      }
+      ensurePolyline(remainingRef, {
+        path: split.remaining.map(([lat, lng]) => ({ lat, lng })),
+        strokeColor: '#64748b',
+        strokeOpacity: 0.65,
+        strokeWeight: 5,
+        zIndex: 2,
+      })
+      ensurePolyline(traveledRef, {
+        path: split.traveled.map(([lat, lng]) => ({ lat, lng })),
+        strokeColor: '#059669',
+        strokeOpacity: 1,
+        strokeWeight: 7,
+        zIndex: 3,
+      })
+    } else if (tripStatus === 'completed') {
+      remainingRef.current?.setMap(null)
+      ensurePolyline(traveledRef, {
+        path: pathCoords.map(([lat, lng]) => ({ lat, lng })),
+        strokeColor: '#059669',
+        strokeOpacity: 1,
+        strokeWeight: 7,
+        zIndex: 3,
+      })
+    } else if (tripStatus === 'accepted') {
+      const startLat = pickup.lat - 0.0062
+      const startLng = pickup.lng - 0.0068
+      const approachLat = startLat + (pickup.lat - startLat) * effectiveProgress
+      const approachLng = startLng + (pickup.lng - startLng) * effectiveProgress
+      ensurePolyline(remainingRef, {
+        path: pathCoords.map(([lat, lng]) => ({ lat, lng })),
+        strokeColor: '#64748b',
+        strokeOpacity: 0.65,
+        strokeWeight: 5,
+        zIndex: 2,
+      })
+      ensurePolyline(traveledRef, {
+        path: [
+          { lat: startLat, lng: startLng },
+          { lat: approachLat, lng: approachLng },
+        ],
+        strokeColor: '#059669',
+        strokeOpacity: 0.9,
+        strokeWeight: 5,
+        zIndex: 3,
+      })
+    } else {
+      hideAll()
+    }
+
+    if (followVehicle && driverCoords && (tripStatus === 'in_progress' || tripStatus === 'accepted')) {
+      map.panTo(driverCoords)
+    }
+  }, [map, pickup.lat, pickup.lng, pathCoords, tripStatus, effectiveProgress, followVehicle, driverCoords])
+
+  useEffect(() => {
+    return () => {
+      traveledRef.current?.setMap(null)
+      traveledRef.current = null
+      remainingRef.current?.setMap(null)
+      remainingRef.current = null
+    }
+  }, [])
+
+  return null
+}
+
 function MapControlButtons({
   pickup,
   dropoff,
   interactive,
   onLocatePickup,
+  onFitRoute,
 }: {
   pickup: Place
   dropoff?: Place
   interactive: boolean
   onLocatePickup: (place: Place) => void
+  onFitRoute: () => void
 }) {
   const map = useMap()
   const { language, t } = useRiderI18n()
@@ -250,6 +395,7 @@ function MapControlButtons({
 
   function handleFit() {
     if (!map) return
+    onFitRoute()
     if (dropoff) {
       const bounds = new google.maps.LatLngBounds()
       bounds.extend({ lat: pickup.lat, lng: pickup.lng })
@@ -329,8 +475,67 @@ function MapControlButtons({
   )
 }
 
+function MapCapabilityWatcher({
+  onCapabilityChange,
+  onFallback,
+}: {
+  onCapabilityChange: (available: boolean) => void
+  onFallback?: () => void
+}) {
+  const map = useMap()
+  const onCapabilityChangeRef = useRef(onCapabilityChange)
+  const onFallbackRef = useRef(onFallback)
+
+  useEffect(() => {
+    onCapabilityChangeRef.current = onCapabilityChange
+    onFallbackRef.current = onFallback
+  })
+
+  useEffect(() => {
+    const win = window as Window & { gm_authFailure?: () => void }
+    const prevAuthFailure = win.gm_authFailure
+    win.gm_authFailure = () => {
+      prevAuthFailure?.()
+      onCapabilityChangeRef.current(false)
+      onFallbackRef.current?.()
+    }
+    return () => {
+      win.gm_authFailure = prevAuthFailure
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!map) return
+    let resolved = false
+
+    const syncCapabilities = () => {
+      const available = Boolean(map.getMapCapabilities()?.isAdvancedMarkersAvailable)
+      onCapabilityChangeRef.current(available)
+      if (available) {
+        resolved = true
+      }
+    }
+
+    syncCapabilities()
+    const capListener = map.addListener('mapcapabilities_changed', syncCapabilities)
+    const fallbackTimer = window.setTimeout(() => {
+      if (!resolved && !map.getMapCapabilities()?.isAdvancedMarkersAvailable) {
+        onFallbackRef.current?.()
+      }
+    }, 3000)
+
+    return () => {
+      capListener.remove()
+      window.clearTimeout(fallbackTimer)
+    }
+  }, [map])
+
+  return null
+}
+
 export function GoogleDhakaMap({
   apiKey,
+  mapId = 'DEMO_MAP_ID',
   pickup,
   dropoff,
   pickMode = 'dropoff',
@@ -338,19 +543,29 @@ export function GoogleDhakaMap({
   onPickPlace,
   onRefinePlace,
   onRouteMetrics,
+  onLiveProgressChange,
+  onFallback,
   tripStatus,
+  liveProgress = 0,
+  useLiveGps = false,
+  gpsCoords = null,
+  gpsErrorKey = null,
+  onToggleLiveGps,
   vehicleType = 'bike',
   interactive = true,
 }: GoogleDhakaMapProps) {
   const { language, t } = useRiderI18n()
   const [mapTypeId, setMapTypeId] = useState<'roadmap' | 'hybrid'>('roadmap')
   const [showDirections, setShowDirections] = useState(false)
+  const [followVehicle, setFollowVehicle] = useState(true)
   const [routeState, setRouteState] = useState<ComputedRouteState | null>(null)
-  const [driverProgress, setDriverProgress] = useState(0.15)
+  const [advancedMarkersReady, setAdvancedMarkersReady] = useState(false)
 
   const onRouteMetricsRef = useRef(onRouteMetrics)
+  const onLiveProgressChangeRef = useRef(onLiveProgressChange)
   useEffect(() => {
     onRouteMetricsRef.current = onRouteMetrics
+    onLiveProgressChangeRef.current = onLiveProgressChange
   })
 
   const travelMode: google.maps.TravelModeString =
@@ -362,6 +577,26 @@ export function GoogleDhakaMap({
   const activeRoute =
     activeRequestKey && routeState?.requestKey === activeRequestKey ? routeState : null
   const isComputingRoute = Boolean(activeRequestKey && !activeRoute)
+
+  const routePath: [number, number][] = dropoff
+    ? activeRoute && activeRoute.pathCoords.length >= 2
+      ? activeRoute.pathCoords
+      : [
+          [pickup.lat, pickup.lng],
+          [dropoff.lat, dropoff.lng],
+        ]
+    : []
+
+  const effectiveProgress =
+    tripStatus === 'in_progress' && useLiveGps && gpsCoords && routePath.length >= 2
+      ? snapPointToPath(routePath, gpsCoords)
+      : liveProgress
+
+  useEffect(() => {
+    if (tripStatus === 'in_progress' && useLiveGps && gpsCoords) {
+      onLiveProgressChangeRef.current?.(effectiveProgress)
+    }
+  }, [tripStatus, useLiveGps, gpsCoords, effectiveProgress])
 
   useEffect(() => {
     if (!dropoff) {
@@ -376,40 +611,27 @@ export function GoogleDhakaMap({
     }
   }, [dropoff, activeRoute])
 
-  useEffect(() => {
-    if (tripStatus !== 'accepted' && tripStatus !== 'in_progress') {
-      return
-    }
-    const id = window.setInterval(() => {
-      setDriverProgress((prev) => {
-        const next = prev + 0.055
-        return next > 0.95 ? 0.1 : next
-      })
-    }, 550)
-    return () => window.clearInterval(id)
-  }, [tripStatus])
+  const approachStart: [number, number] = [pickup.lat - 0.0062, pickup.lng - 0.0068]
+  const approachDistanceMeters = Math.round(
+    haversineMeters({ lat: approachStart[0], lng: approachStart[1] }, pickup) * 1.25,
+  )
 
   let driverCoords: google.maps.LatLngLiteral | null = null
+  let driverHeading = 0
+
   if (tripStatus === 'accepted') {
-    const startLat = pickup.lat - 0.0065
-    const startLng = pickup.lng - 0.0075
-    driverCoords = {
-      lat: startLat + (pickup.lat - startLat) * driverProgress,
-      lng: startLng + (pickup.lng - startLng) * driverProgress,
-    }
+    const lat = approachStart[0] + (pickup.lat - approachStart[0]) * effectiveProgress
+    const lng = approachStart[1] + (pickup.lng - approachStart[1]) * effectiveProgress
+    driverCoords = { lat, lng }
+    driverHeading = computeHeadingDeg(approachStart, [pickup.lat, pickup.lng])
   } else if (tripStatus === 'driver_arrived') {
-    driverCoords = { lat: pickup.lat + 0.0004, lng: pickup.lng + 0.0005 }
-  } else if (tripStatus === 'in_progress' && dropoff) {
-    const coords =
-      activeRoute && activeRoute.pathCoords.length >= 2
-        ? activeRoute.pathCoords
-        : ([
-            [pickup.lat, pickup.lng],
-            [dropoff.lat, dropoff.lng],
-          ] as [number, number][])
-    const pt = interpolateAlongPath(coords, driverProgress)
-    if (pt) {
-      driverCoords = { lat: pt[0], lng: pt[1] }
+    driverCoords = { lat: pickup.lat + 0.00025, lng: pickup.lng + 0.00025 }
+    driverHeading = computeHeadingDeg(approachStart, [pickup.lat, pickup.lng])
+  } else if (tripStatus === 'in_progress' && dropoff && routePath.length >= 2) {
+    const split = splitPathAtProgress(routePath, effectiveProgress)
+    if (split) {
+      driverCoords = { lat: split.point[0], lng: split.point[1] }
+      driverHeading = split.headingDeg
     }
   }
 
@@ -450,16 +672,31 @@ export function GoogleDhakaMap({
   const routeDuration = dropoff ? (activeRoute?.durationSeconds ?? 0) : 0
   const routeFare = dropoff ? estimateFareBreakdown(vehicleType, routeDistance).total : 0
 
+  const traveledMeters = Math.round(routeDistance * effectiveProgress)
+  const remainingMeters = Math.max(0, routeDistance - traveledMeters)
+  const remainingSeconds = Math.round(routeDuration * (1 - effectiveProgress))
+  const progressPct = Math.min(100, Math.max(0, Math.round(effectiveProgress * 100)))
+  const approachRemaining = Math.max(
+    50,
+    Math.round(approachDistanceMeters * (1 - effectiveProgress)),
+  )
+  const isTrackingTrip =
+    tripStatus === 'accepted' || tripStatus === 'in_progress' || tripStatus === 'completed'
+
   return (
     <div className="relative isolate flex h-full min-h-[420px] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-xs">
-      <div className="z-10 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/90 bg-white/95 px-4 py-2.5 backdrop-blur-sm">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="text-sm font-semibold text-slate-900">{t('map.title')}</span>
+      <div className="z-10 flex items-center justify-between gap-2 border-b border-slate-200/90 bg-white/95 px-3 py-2 backdrop-blur-sm sm:px-4 sm:py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-[13px] font-semibold text-slate-900 sm:text-sm whitespace-nowrap">
+            {t('map.title')}
+          </span>
           {dropoff && isComputingRoute && (
-            <span className="text-xs text-slate-500">· {t('map.roadLoading')}</span>
+            <span className="hidden text-xs text-slate-500 sm:inline whitespace-nowrap">
+              · {t('map.roadLoading')}
+            </span>
           )}
           {dropoff && !isComputingRoute && (
-            <span className="text-xs text-slate-500">
+            <span className="hidden text-xs text-slate-500 sm:inline whitespace-nowrap">
               ·{' '}
               <span className="font-mono tabular-nums font-medium text-slate-800">
                 {formatRiderKm(routeDistance, language)}
@@ -481,41 +718,63 @@ export function GoogleDhakaMap({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {interactive && onChangePickMode && (
-            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+            <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-slate-100 p-0.5 sm:gap-1 sm:p-1">
               <button
                 type="button"
                 onClick={() => onChangePickMode('pickup')}
-                className={`min-h-[34px] rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`min-h-[34px] rounded-md px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors sm:px-3 sm:text-xs ${
                   pickMode === 'pickup'
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {t('map.pickModePickup')}
+                <span className="sm:hidden">{t('map.pickModePickupShort')}</span>
+                <span className="hidden sm:inline">{t('map.pickModePickup')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => onChangePickMode('dropoff')}
-                className={`min-h-[34px] rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`min-h-[34px] rounded-md px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors sm:px-3 sm:text-xs ${
                   pickMode === 'dropoff'
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {t('map.pickModeDropoff')}
+                <span className="sm:hidden">{t('map.pickModeDropoffShort')}</span>
+                <span className="hidden sm:inline">{t('map.pickModeDropoff')}</span>
               </button>
             </div>
+          )}
+          {(tripStatus === 'in_progress' || tripStatus === 'accepted') && (
+            <button
+              type="button"
+              onClick={() => setFollowVehicle((v) => !v)}
+              className={`min-h-[34px] rounded-lg border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors sm:text-xs ${
+                followVehicle
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {followVehicle ? t('map.overviewRoute') : t('map.followVehicle')}
+            </button>
           )}
         </div>
       </div>
 
       <div className="relative flex-1 min-h-[380px] lg:min-h-[540px]">
-        <APIProvider key={language} apiKey={apiKey} language={language} region="BD">
+        <APIProvider
+          key={language}
+          apiKey={apiKey}
+          libraries={['marker', 'routes']}
+          language={language}
+          region="BD"
+          onError={() => onFallback?.()}
+        >
           <GoogleMap
             className="absolute inset-0 h-full w-full"
-            mapId="DEMO_MAP_ID"
+            mapId={mapId}
             defaultCenter={{ lat: pickup.lat, lng: pickup.lng }}
             defaultZoom={14}
             gestureHandling="greedy"
@@ -523,7 +782,13 @@ export function GoogleDhakaMap({
             mapTypeId={mapTypeId}
             internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
             onClick={handleMapClick}
+            onDragstart={() => setFollowVehicle(false)}
           >
+            <MapCapabilityWatcher
+              onCapabilityChange={setAdvancedMarkersReady}
+              onFallback={onFallback}
+            />
+
             <RouteLayer
               pickup={pickup}
               dropoff={dropoff}
@@ -532,14 +797,25 @@ export function GoogleDhakaMap({
               onRouteResolved={setRouteState}
             />
 
+            <ProgressPolylineLayer
+              pickup={pickup}
+              pathCoords={routePath}
+              tripStatus={tripStatus}
+              effectiveProgress={effectiveProgress}
+              followVehicle={followVehicle}
+              driverCoords={driverCoords}
+            />
+
             <MapControlButtons
               pickup={pickup}
               dropoff={dropoff}
               interactive={interactive}
+              onFitRoute={() => setFollowVehicle(false)}
               onLocatePickup={(place) => onRefinePlace?.('pickup', place)}
             />
 
-            {interactive &&
+            {advancedMarkersReady &&
+              interactive &&
               DHAKA_MAP_SPOTS.map((spot) => {
                 const isSelected =
                   spot.address === pickup.address || dropoff?.address === spot.address
@@ -565,19 +841,21 @@ export function GoogleDhakaMap({
                 )
               })}
 
-            <AdvancedMarker
-              position={{ lat: pickup.lat, lng: pickup.lng }}
-              draggable={interactive}
-              title={`${t('trip.pickupLabel')}: ${pickup.address}`}
-              onDragEnd={(ev) => handleDragEnd('pickup', ev)}
-            >
-              <div className="relative flex h-7 w-7 items-center justify-center">
-                <span className="absolute h-7 w-7 animate-ping rounded-full bg-emerald-500/25" />
-                <span className="relative h-4 w-4 rounded-full border-[3px] border-white bg-emerald-600 shadow-md" />
-              </div>
-            </AdvancedMarker>
+            {advancedMarkersReady && (
+              <AdvancedMarker
+                position={{ lat: pickup.lat, lng: pickup.lng }}
+                draggable={interactive}
+                title={`${t('trip.pickupLabel')}: ${pickup.address}`}
+                onDragEnd={(ev) => handleDragEnd('pickup', ev)}
+              >
+                <div className="relative flex h-7 w-7 items-center justify-center">
+                  <span className="absolute h-7 w-7 animate-ping rounded-full bg-emerald-500/25" />
+                  <span className="relative h-4 w-4 rounded-full border-[3px] border-white bg-emerald-600 shadow-md" />
+                </div>
+              </AdvancedMarker>
+            )}
 
-            {dropoff && (
+            {advancedMarkersReady && dropoff && (
               <AdvancedMarker
                 position={{ lat: dropoff.lat, lng: dropoff.lng }}
                 draggable={interactive}
@@ -593,10 +871,20 @@ export function GoogleDhakaMap({
               </AdvancedMarker>
             )}
 
-            {driverCoords && (
+            {advancedMarkersReady && driverCoords && (
               <AdvancedMarker position={driverCoords} title={t('trip.driver')}>
-                <div className="flex h-8 w-8 items-center justify-center rounded-full border-[3px] border-white bg-emerald-700 text-[11px] font-bold text-white shadow-lg ring-4 ring-emerald-500/25">
-                  {vehicleType === 'bike' ? 'B' : vehicleType === 'cng' ? 'C' : 'A'}
+                <div className="relative flex h-10 w-10 items-center justify-center">
+                  <span
+                    className="flex h-9 w-9 items-center justify-center rounded-full border-[3px] border-white bg-emerald-700 text-white shadow-lg ring-4 ring-emerald-500/25 transition-transform duration-150"
+                    style={{ transform: `rotate(${Math.round(driverHeading)}deg)` }}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M12 2L4.5 20.3l.7.7L12 18l6.8 3 .7-.7L12 2z" />
+                    </svg>
+                  </span>
+                  <span className="absolute -bottom-1 rounded bg-slate-900 px-1 text-[9px] font-bold leading-tight text-white shadow-xs">
+                    {vehicleType === 'bike' ? 'B' : vehicleType === 'cng' ? 'C' : 'A'}
+                  </span>
                 </div>
               </AdvancedMarker>
             )}
@@ -629,7 +917,7 @@ export function GoogleDhakaMap({
           </button>
         </div>
 
-        {/* Turn-by-turn road directions drawer + bottom route bar */}
+        {/* Turn-by-turn road directions drawer + live road progress bar */}
         <div className="pointer-events-none absolute right-3 bottom-3 left-3 z-10 space-y-2">
           {activeRoute?.error && (
             <div className="pointer-events-auto rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 shadow-xs">
@@ -674,24 +962,78 @@ export function GoogleDhakaMap({
             </div>
           )}
 
-          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white/95 px-3.5 py-2.5 text-xs text-slate-600 shadow-xs backdrop-blur-sm">
-            <span className="truncate">
-              {interactive ? t('map.dragHint') : t(`vehicle.${vehicleType}`)}
-            </span>
-            <div className="flex items-center gap-2.5">
-              {dropoff && activeRoute && activeRoute.steps.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowDirections((v) => !v)}
-                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
-                >
-                  {t('map.directionsToggle')} {showDirections ? '▼' : '▲'}
-                </button>
-              )}
-              <span className="font-medium text-slate-900">
-                {pickup.address.split(',')[0]}
-                {dropoff ? ` → ${dropoff.address.split(',')[0]}` : ''}
+          <div className="pointer-events-auto space-y-2 rounded-xl border border-slate-200/90 bg-white/95 px-3.5 py-2.5 text-xs text-slate-600 shadow-xs backdrop-blur-sm">
+            {isTrackingTrip && dropoff && (
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-mono font-semibold tabular-nums text-emerald-700">
+                    {tripStatus === 'in_progress' &&
+                      `${t('trip.traveled', { dist: formatRiderKm(traveledMeters, language) })} · ${t('trip.remaining', { dist: formatRiderKm(remainingMeters, language) })}`}
+                    {tripStatus === 'accepted' &&
+                      t('trip.approachingPickup', {
+                        dist: formatRiderKm(approachRemaining, language),
+                      })}
+                    {tripStatus === 'completed' &&
+                      t('trip.completedSummary', {
+                        dist: formatRiderKm(routeDistance, language),
+                      })}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {tripStatus === 'in_progress' && routeDuration > 0 && (
+                      <span className="font-medium text-slate-700">
+                        {t('trip.etaLeft', {
+                          eta: formatRoadDuration(Math.max(60, remainingSeconds), language),
+                        })}
+                      </span>
+                    )}
+                    {tripStatus === 'in_progress' && onToggleLiveGps && (
+                      <button
+                        type="button"
+                        onClick={onToggleLiveGps}
+                        className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                          useLiveGps
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {useLiveGps ? t('trip.liveGpsOn') : t('trip.liveGpsOff')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div
+                    className="h-full w-full origin-left rounded-full bg-emerald-600 transition-transform duration-150"
+                    style={{
+                      transform: `scaleX(${
+                        tripStatus === 'completed' ? 1 : progressPct / 100
+                      })`,
+                    }}
+                  />
+                </div>
+                {gpsErrorKey && <p className="text-[11px] text-amber-700">{t(gpsErrorKey)}</p>}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="truncate">
+                {interactive ? t('map.dragHint') : t(`vehicle.${vehicleType}`)}
               </span>
+              <div className="flex items-center gap-2.5">
+                {dropoff && activeRoute && activeRoute.steps.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowDirections((v) => !v)}
+                    className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    {t('map.directionsToggle')} {showDirections ? '▼' : '▲'}
+                  </button>
+                )}
+                <span className="font-medium text-slate-900">
+                  {pickup.address.split(',')[0]}
+                  {dropoff ? ` → ${dropoff.address.split(',')[0]}` : ''}
+                </span>
+              </div>
             </div>
           </div>
         </div>

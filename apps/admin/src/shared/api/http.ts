@@ -33,10 +33,15 @@ export async function http<T>(path: string, init: RequestInit = {}): Promise<T> 
   const headers = new Headers(init.headers)
   if (init.body) headers.set('content-type', 'application/json')
   if (token) headers.set('authorization', `Bearer ${token}`)
+  if (!headers.has('x-requested-with')) headers.set('x-requested-with', 'CholooRiderApp')
 
-  const response = await fetch(`${BASE_URL}${path}`, { ...init, headers })
+  const response = await fetch(`${BASE_URL}${path}`, {
+    ...init,
+    headers,
+    credentials: 'same-origin',
+  })
 
-  if (response.status === 401 && token) hooks.onUnauthorized()
+  if (response.status === 401 && token && path !== '/auth/me') hooks.onUnauthorized()
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { message?: unknown } | null
     const message = typeof body?.message === 'string' ? body.message : response.statusText

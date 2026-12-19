@@ -237,3 +237,164 @@ export function interpolateAlongPath(
   return coordinates[coordinates.length - 1] ?? null
 }
 
+export function computeHeadingDeg(from: [number, number], to: [number, number]): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const toDeg = (rad: number) => (rad * 180) / Math.PI
+  const dLng = toRad(to[1] - from[1])
+  const lat1 = toRad(from[0])
+  const lat2 = toRad(to[0])
+  const y = Math.sin(dLng) * Math.cos(lat2)
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng)
+  return (toDeg(Math.atan2(y, x)) + 360) % 360
+}
+
+export interface SplitPathResult {
+  point: [number, number]
+  headingDeg: number
+  traveled: [number, number][]
+  remaining: [number, number][]
+  progress: number
+}
+
+export function splitPathAtProgress(
+  coordinates: [number, number][],
+  progress: number,
+): SplitPathResult | null {
+  if (coordinates.length === 0) return null
+  if (coordinates.length === 1) {
+    const only = coordinates[0]!
+    return {
+      point: only,
+      headingDeg: 0,
+      traveled: [only],
+      remaining: [only],
+      progress: 1,
+    }
+  }
+
+  const clamped = Math.max(0, Math.min(1, progress))
+
+  if (clamped <= 0) {
+    const first = coordinates[0]!
+    const second = coordinates[1]!
+    return {
+      point: first,
+      headingDeg: computeHeadingDeg(first, second),
+      traveled: [first],
+      remaining: [...coordinates],
+      progress: 0,
+    }
+  }
+
+  if (clamped >= 1) {
+    const prev = coordinates[coordinates.length - 2]!
+    const last = coordinates[coordinates.length - 1]!
+    return {
+      point: last,
+      headingDeg: computeHeadingDeg(prev, last),
+      traveled: [...coordinates],
+      remaining: [last],
+      progress: 1,
+    }
+  }
+
+  let totalLen = 0
+  const segLens: number[] = []
+  for (let i = 1; i < coordinates.length; i += 1) {
+    const prev = coordinates[i - 1]!
+    const curr = coordinates[i]!
+    const dist = Math.hypot(curr[0] - prev[0], curr[1] - prev[1])
+    segLens.push(dist)
+    totalLen += dist
+  }
+
+  if (totalLen === 0) {
+    const first = coordinates[0]!
+    return {
+      point: first,
+      headingDeg: 0,
+      traveled: [first],
+      remaining: [first],
+      progress: clamped,
+    }
+  }
+
+  const target = clamped * totalLen
+  let acc = 0
+  for (let i = 0; i < segLens.length; i += 1) {
+    const seg = segLens[i]!
+    if (acc + seg >= target) {
+      const t = seg === 0 ? 0 : (target - acc) / seg
+      const a = coordinates[i]!
+      const b = coordinates[i + 1]!
+      const point: [number, number] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+      const traveled: [number, number][] = [...coordinates.slice(0, i + 1), point]
+      const remaining: [number, number][] = [point, ...coordinates.slice(i + 1)]
+      return {
+        point,
+        headingDeg: computeHeadingDeg(a, b),
+        traveled,
+        remaining,
+        progress: clamped,
+      }
+    }
+    acc += seg
+  }
+
+  const prev = coordinates[coordinates.length - 2]!
+  const last = coordinates[coordinates.length - 1]!
+  return {
+    point: last,
+    headingDeg: computeHeadingDeg(prev, last),
+    traveled: [...coordinates],
+    remaining: [last],
+    progress: 1,
+  }
+}
+
+export function snapPointToPath(
+  coordinates: [number, number][],
+  gpsPoint: [number, number],
+): number {
+  if (coordinates.length < 2) return 0
+
+  let totalLen = 0
+  const segLens: number[] = []
+  for (let i = 1; i < coordinates.length; i += 1) {
+    const prev = coordinates[i - 1]!
+    const curr = coordinates[i]!
+    const dist = Math.hypot(curr[0] - prev[0], curr[1] - prev[1])
+    segLens.push(dist)
+    totalLen += dist
+  }
+  if (totalLen === 0) return 0
+
+  let bestDistSq = Number.POSITIVE_INFINITY
+  let bestAlong = 0
+  let acc = 0
+
+  for (let i = 0; i < segLens.length; i += 1) {
+    const a = coordinates[i]!
+    const b = coordinates[i + 1]!
+    const dx = b[0] - a[0]
+    const dy = b[1] - a[1]
+    const segLenSq = dx * dx + dy * dy
+    const seg = segLens[i]!
+    const t =
+      segLenSq === 0
+        ? 0
+        : Math.max(0, Math.min(1, ((gpsPoint[0] - a[0]) * dx + (gpsPoint[1] - a[1]) * dy) / segLenSq))
+    const projLat = a[0] + dx * t
+    const projLng = a[1] + dy * t
+    const distSq = (gpsPoint[0] - projLat) ** 2 + (gpsPoint[1] - projLng) ** 2
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq
+      bestAlong = acc + seg * t
+    }
+    acc += seg
+  }
+
+  return Math.max(0, Math.min(1, bestAlong / totalLen))
+}
+
+

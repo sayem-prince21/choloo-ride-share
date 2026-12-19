@@ -1,23 +1,56 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
+import { Button } from '../../shared/ui/Button'
 import { riderTripApi } from './api'
 import { FareBreakdownCard } from './FareBreakdownCard'
 import { formatRiderKm, formatRiderTaka } from './fare'
 import { useRiderI18n } from './i18n'
+import { useRiderAuthModal, useRiderSession } from './session'
 
 type HistoryFilter = 'all' | 'completed' | 'cancelled'
 
 export function HistoryPage() {
   const { language, t } = useRiderI18n()
   const navigate = useNavigate()
+  const session = useRiderSession((s) => s.session)
+  const openAuthModal = useRiderAuthModal((s) => s.openModal)
   const [openId, setOpenId] = useState<string | null>(null)
   const [filter, setFilter] = useState<HistoryFilter>('all')
 
   const history = useQuery({
-    queryKey: ['rider', 'history'],
+    queryKey: ['rider', 'history', session?.user.id],
     queryFn: riderTripApi.mine,
+    enabled: Boolean(session),
   })
+
+  if (!session) {
+    return (
+      <section className="mx-auto max-w-lg py-6 sm:py-10">
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xs">
+          <h1 className="text-xl font-bold text-slate-900">{t('guard.historyTitle')}</h1>
+          <p className="text-sm text-slate-600">{t('guard.historySubtitle')}</p>
+          <div className="flex flex-col gap-2.5 pt-2 sm:flex-row sm:justify-center">
+            <Button
+              type="button"
+              className="min-h-[44px] rounded-xl sm:w-auto sm:px-6"
+              onClick={() => openAuthModal({ mode: 'login', reason: t('auth.reasonGeneral') })}
+            >
+              {t('common.signIn')}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-[44px] rounded-xl sm:w-auto sm:px-6"
+              onClick={() => openAuthModal({ mode: 'signup', reason: t('auth.reasonGeneral') })}
+            >
+              {t('common.createProfile')}
+            </Button>
+          </div>
+        </div>
+      </section>
+    )
+  }
 
   const allTrips = history.data ?? []
   const completedTrips = allTrips.filter((trip) => trip.status === 'completed')

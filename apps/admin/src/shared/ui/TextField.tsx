@@ -8,7 +8,14 @@ interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'on
   error?: string
 }
 
-export function TextField({ label, value, onChange, error, ...rest }: TextFieldProps) {
+export function TextField({
+  label,
+  value,
+  onChange,
+  error,
+  className,
+  ...rest
+}: TextFieldProps) {
   const id = useId()
   return (
     <div className="space-y-1">
@@ -21,7 +28,10 @@ export function TextField({ label, value, onChange, error, ...rest }: TextFieldP
         value={value}
         onChange={(event) => onChange(event.target.value)}
         aria-invalid={Boolean(error)}
-        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100"
+        className={
+          className ??
+          'min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100'
+        }
       />
       {error && <p className="text-sm text-red-600">{error}</p>}
     </div>

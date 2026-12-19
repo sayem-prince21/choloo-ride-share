@@ -7,19 +7,23 @@ import { Button } from '../../shared/ui/Button'
 import { placesApi } from './api'
 import { DHAKA_MAP_SPOTS } from './fare'
 import { useRiderI18n } from './i18n'
+import { useRiderAuthModal, useRiderSession } from './session'
 
 export function SavedPlacesPage() {
   const { language, t } = useRiderI18n()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const session = useRiderSession((s) => s.session)
+  const openAuthModal = useRiderAuthModal((s) => s.openModal)
 
   const [label, setLabel] = useState<SavedPlaceLabel>('other')
   const [customName, setCustomName] = useState('')
   const [spotId, setSpotId] = useState(DHAKA_MAP_SPOTS[0]?.id ?? 'uttara')
 
   const saved = useQuery({
-    queryKey: ['rider', 'saved-places'],
+    queryKey: ['rider', 'saved-places', session?.user.id],
     queryFn: placesApi.listSaved,
+    enabled: Boolean(session),
   })
 
   const create = useMutation({
@@ -44,6 +48,34 @@ export function SavedPlacesPage() {
       ...(label === 'other' && customName.trim() ? { name: customName.trim() } : {}),
       place: { address: spot.address, lat: spot.lat, lng: spot.lng },
     })
+  }
+
+  if (!session) {
+    return (
+      <section className="mx-auto max-w-lg py-6 sm:py-10">
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xs">
+          <h1 className="text-xl font-bold text-slate-900">{t('guard.placesTitle')}</h1>
+          <p className="text-sm text-slate-600">{t('guard.placesSubtitle')}</p>
+          <div className="flex flex-col gap-2.5 pt-2 sm:flex-row sm:justify-center">
+            <Button
+              type="button"
+              className="min-h-[44px] rounded-xl sm:w-auto sm:px-6"
+              onClick={() => openAuthModal({ mode: 'login', reason: t('auth.reasonSavePlace') })}
+            >
+              {t('common.signIn')}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-[44px] rounded-xl sm:w-auto sm:px-6"
+              onClick={() => openAuthModal({ mode: 'signup', reason: t('auth.reasonSavePlace') })}
+            >
+              {t('common.createProfile')}
+            </Button>
+          </div>
+        </div>
+      </section>
+    )
   }
 
   return (

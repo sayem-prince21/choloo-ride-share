@@ -1,5 +1,4 @@
 import type {
-  AuthSession,
   Coordinates,
   Place,
   RateTripInput,
@@ -11,16 +10,55 @@ import type {
   VerifyOtpInput,
 } from '@choloo/types'
 import { http } from '../../shared/api/http'
+import type {
+  AuthModalMode,
+  PaymentPreference,
+  RiderAuthSession,
+  RiderProfile,
+} from './session'
 
-export function requestRiderOtp(input: RequestOtpInput): Promise<void> {
+export interface OtpRequestResponse {
+  exists: boolean
+}
+
+export interface VerifyRiderOtpInput extends VerifyOtpInput {
+  mode?: AuthModalMode
+  name?: string
+  email?: string
+}
+
+export interface UpdateRiderProfileInput {
+  name?: string
+  email?: string | null
+  emergencyContact?: string | null
+  preferredPayment?: PaymentPreference
+}
+
+export function requestRiderOtp(input: RequestOtpInput): Promise<OtpRequestResponse> {
   return http('/auth/otp/request', { method: 'POST', body: JSON.stringify(input) })
 }
 
-export function verifyRiderOtp(input: VerifyOtpInput): Promise<AuthSession> {
+export function verifyRiderOtp(input: VerifyRiderOtpInput): Promise<RiderAuthSession> {
   return http('/auth/otp/verify', {
     method: 'POST',
     body: JSON.stringify({ ...input, role: 'rider' }),
   })
+}
+
+export function getRiderMe(): Promise<{ user: RiderProfile }> {
+  return http('/auth/me')
+}
+
+export function logoutRider(): Promise<void> {
+  return http('/auth/logout', { method: 'POST' })
+}
+
+export function getRiderProfile(): Promise<RiderProfile> {
+  return http('/profile')
+}
+
+export function updateRiderProfile(input: UpdateRiderProfileInput): Promise<RiderProfile> {
+  return http('/profile', { method: 'PATCH', body: JSON.stringify(input) })
 }
 
 export const placesApi = {

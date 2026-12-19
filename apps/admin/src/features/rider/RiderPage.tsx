@@ -8,39 +8,90 @@ import { DhakaMap } from './DhakaMap'
 import { FareBreakdownCard } from './FareBreakdownCard'
 import type { RouteMetrics } from './GoogleDhakaMap'
 import {
-  DEFAULT_DHAKA_PICKUP,
-  DHAKA_MAP_SPOTS,
   estimateFareBreakdown,
   formatRiderKm,
   formatRiderTaka,
   haversineMeters,
+  nearestDhakaArea,
 } from './fare'
 import { useRiderI18n } from './i18n'
-import { formatRoadDuration, useRoadRoute } from './routing'
+import { useRiderRouteStore } from './routeStore'
+import { formatRoadDuration, reverseGeocodeDhaka, useRoadRoute } from './routing'
+import { useRiderAuthModal, useRiderSession } from './session'
+import { useTripProgress } from './useTripProgress'
 import { VehiclePicker } from './VehiclePicker'
 
 const CANCELLABLE: Trip['status'][] = ['requested', 'accepted', 'driver_arrived']
 const ACTIVE_STATUSES: Trip['status'][] = ['requested', 'accepted', 'driver_arrived', 'in_progress']
-const POPULAR_SPOT_IDS = ['gulshan2', 'airport', 'motijheel', 'bashundhara'] as const
 type PaymentMethod = 'cash' | 'bkash' | 'nagad'
 
 export function RiderPage() {
   const { language, t } = useRiderI18n()
   const queryClient = useQueryClient()
   const location = useLocation()
+  const session = useRiderSession((s) => s.session)
+  const openAuthModal = useRiderAuthModal((s) => s.openModal)
   const navState = location.state as { pickup?: Place; destination?: Place } | null
 
-  const [pickup, setPickup] = useState<Place>(navState?.pickup ?? DEFAULT_DHAKA_PICKUP)
-  const [destination, setDestination] = useState<Place | undefined>(navState?.destination)
-  const [searchText, setSearchText] = useState(navState?.destination?.address ?? '')
+  const pickup = useRiderRouteStore((s) => s.pickup)
+  const destination = useRiderRouteStore((s) => s.destination)
+  const searchText = useRiderRouteStore((s) => s.searchText)
+  const pickMode = useRiderRouteStore((s) => s.pickMode)
+  const setPickup = useRiderRouteStore((s) => s.setPickup)
+  const setDestination = useRiderRouteStore((s) => s.setDestination)
+  const setSearchText = useRiderRouteStore((s) => s.setSearchText)
+  const setPickMode = useRiderRouteStore((s) => s.setPickMode)
+  const selectDestination = useRiderRouteStore((s) => s.selectDestination)
+  const clearDestination = useRiderRouteStore((s) => s.clearDestination)
+  const swapRoute = useRiderRouteStore((s) => s.swapRoute)
+  const hydrateFromNav = useRiderRouteStore((s) => s.hydrateFromNav)
+  const autoLocateAttempted = useRiderRouteStore((s) => s.autoLocateAttempted)
+  const markAutoLocateAttempted = useRiderRouteStore((s) => s.markAutoLocateAttempted)
+
   const [debouncedQuery, setDebouncedQuery] = useState('')
-  const [pickMode, setPickMode] = useState<'pickup' | 'dropoff'>('dropoff')
+  const [destinationInputFocused, setDestinationInputFocused] = useState(false)
   const [vehicleType, setVehicleType] = useState<VehicleType>('bike')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
   const [showEstimateBreakdown, setShowEstimateBreakdown] = useState(false)
   const [activeTripId, setActiveTripId] = useState<string | null>(null)
   const [showFare, setShowFare] = useState(false)
   const [googleRouteMetrics, setGoogleRouteMetrics] = useState<RouteMetrics | null>(null)
+  const [gpsSnappedProgress, setGpsSnappedProgress] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (navState?.pickup || navState?.destination) {
+      hydrateFromNav(navState)
+    }
+  }, [navState, hydrateFromNav])
+
+  useEffect(() => {
+    if (autoLocateAttempted || navState?.pickup || !navigator.geolocation) return
+    markAutoLocateAttempted()
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (useRiderRouteStore.getState().hasManuallyPickedPickup) return
+        const coords = {
+          lat: Number(pos.coords.latitude.toFixed(5)),
+          lng: Number(pos.coords.longitude.toFixed(5)),
+        }
+        const inBangladesh =
+          coords.lat >= 20.5 && coords.lat <= 26.8 && coords.lng >= 88.0 && coords.lng <= 92.7
+        if (!inBangladesh) return
+        useRiderRouteStore.getState().setPickup(
+          { ...coords, address: nearestDhakaArea(coords, language) },
+          false,
+        )
+        void reverseGeocodeDhaka(coords, language).then((address) => {
+          if (useRiderRouteStore.getState().hasManuallyPickedPickup) return
+          useRiderRouteStore.getState().setPickup({ ...coords, address }, false)
+        })
+      },
+      () => {
+        // Keep the default Dhaka pickup silently if location access is unavailable or denied.
+      },
+      { enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 },
+    )
+  }, [autoLocateAttempted, markAutoLocateAttempted, navState?.pickup, language])
 
   useEffect(() => {
     const trimmed = searchText.trim()
@@ -49,16 +100,17 @@ export function RiderPage() {
   }, [searchText])
 
   const activeQuery = useQuery({
-    queryKey: ['rider', 'active-trip'],
+    queryKey: ['rider', 'active-trip', session?.user.id],
     queryFn: riderTripApi.active,
+    enabled: Boolean(session),
   })
 
-  const effectiveTripId = activeTripId ?? activeQuery.data?.id ?? null
+  const effectiveTripId = session ? (activeTripId ?? activeQuery.data?.id ?? null) : null
 
   const tripQuery = useQuery({
     queryKey: ['rider', 'trip', effectiveTripId],
     queryFn: () => riderTripApi.get(effectiveTripId as string),
-    enabled: Boolean(effectiveTripId),
+    enabled: Boolean(session && effectiveTripId),
     refetchInterval: (query) => {
       const status = query.state.data?.status
       return status && ACTIVE_STATUSES.includes(status) ? 1400 : false
@@ -66,8 +118,9 @@ export function RiderPage() {
   })
 
   const savedQuery = useQuery({
-    queryKey: ['rider', 'saved-places'],
+    queryKey: ['rider', 'saved-places', session?.user.id],
     queryFn: placesApi.listSaved,
+    enabled: Boolean(session),
   })
 
   const searchQuery = useQuery({
@@ -107,15 +160,45 @@ export function RiderPage() {
     },
   })
 
-  const activeTrip = tripQuery.data
+  const activeTrip = session ? tripQuery.data : undefined
+  const tripProgress = useTripProgress(activeTrip?.id, activeTrip?.status)
+  const displayProgress =
+    activeTrip?.status === 'in_progress' && tripProgress.useLiveGps && gpsSnappedProgress !== null
+      ? gpsSnappedProgress
+      : tripProgress.progress
+
+  function handleSavePlace(label: 'home' | 'work') {
+    if (!destination) return
+    if (!session) {
+      openAuthModal({
+        mode: 'login',
+        reason: t('auth.reasonSavePlace'),
+        onSuccess: () => savePlaceMutation.mutate(label),
+      })
+      return
+    }
+    savePlaceMutation.mutate(label)
+  }
+
+  function handleRequestRide() {
+    if (!destination) return
+    if (!session) {
+      openAuthModal({
+        mode: 'login',
+        reason: t('auth.reasonBookRide'),
+        onSuccess: () => requestMutation.mutate({ pickup, dropoff: destination, vehicleType }),
+      })
+      return
+    }
+    requestMutation.mutate({ pickup, dropoff: destination, vehicleType })
+  }
 
   function handleMapPick(place: Place) {
     if (pickMode === 'pickup') {
       setPickup(place)
       setPickMode('dropoff')
     } else {
-      setDestination(place)
-      setSearchText(place.address)
+      selectDestination(place)
     }
   }
 
@@ -123,22 +206,16 @@ export function RiderPage() {
     if (target === 'pickup') {
       setPickup(place)
     } else {
-      setDestination(place)
-      setSearchText(place.address)
+      selectDestination(place)
     }
   }
 
   function handleSelectDestination(place: Place) {
-    setDestination(place)
-    setSearchText(place.address)
+    selectDestination(place)
   }
 
   function handleSwapRoute() {
-    if (!destination) return
-    const prevPickup = pickup
-    setPickup(destination)
-    setDestination(prevPickup)
-    setSearchText(prevPickup.address)
+    swapRoute()
   }
 
   function handleDismissTrip() {
@@ -152,29 +229,29 @@ export function RiderPage() {
   const hasGoogleMapsKey = Boolean((import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim())
   const roadRouteQuery = useRoadRoute(pickup, destination, language, !hasGoogleMapsKey)
   const distanceMeters = destination
-    ? ((hasGoogleMapsKey ? googleRouteMetrics?.distanceMeters : roadRouteQuery.data?.distanceMeters) ??
+    ? (googleRouteMetrics?.distanceMeters ??
+      roadRouteQuery.data?.distanceMeters ??
       Math.max(800, Math.round(haversineMeters(pickup, destination))))
     : undefined
   const roadDurationSeconds = destination
-    ? hasGoogleMapsKey
-      ? googleRouteMetrics?.durationSeconds
-      : roadRouteQuery.data?.durationSeconds
+    ? (googleRouteMetrics?.durationSeconds ?? roadRouteQuery.data?.durationSeconds)
     : undefined
   const estimatedFare = distanceMeters
     ? estimateFareBreakdown(vehicleType, distanceMeters)
     : undefined
 
-  const popularSpots = DHAKA_MAP_SPOTS.filter((spot) =>
-    POPULAR_SPOT_IDS.includes(spot.id as (typeof POPULAR_SPOT_IDS)[number]),
-  )
-
   return (
-    <div className="grid items-stretch gap-6 lg:grid-cols-[440px_1fr]">
-      <section className="order-2 flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:order-1">
+    <div className="grid items-stretch gap-4 lg:grid-cols-[440px_1fr] lg:gap-6">
+      <section className="order-2 flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5 lg:order-1">
         {activeTrip ? (
           <ActiveTripPanel
             trip={activeTrip}
             paymentMethod={paymentMethod}
+            liveProgress={displayProgress}
+            routeDurationSeconds={googleRouteMetrics?.durationSeconds}
+            useLiveGps={tripProgress.useLiveGps}
+            gpsErrorKey={tripProgress.gpsErrorKey}
+            onToggleLiveGps={tripProgress.toggleLiveGps}
             showFare={showFare}
             onToggleFare={() => setShowFare((v) => !v)}
             onCancel={() => cancelMutation.mutate(activeTrip.id)}
@@ -184,26 +261,75 @@ export function RiderPage() {
             onDismiss={handleDismissTrip}
           />
         ) : (
-          <div className="space-y-4">
-            <div className="relative space-y-3">
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-slate-500">
-                  {t('trip.pickupLabel')}
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setPickMode('pickup')}
-                  className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-sm transition-colors ${
-                    pickMode === 'pickup'
-                      ? 'border-emerald-600 bg-emerald-50/40 text-slate-900'
-                      : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-300'
-                  }`}
-                >
-                  <span className="truncate font-medium">{pickup.address}</span>
-                  <span className="ml-2 shrink-0 text-xs font-medium text-emerald-700">
-                    {t('map.pickModePickup')}
-                  </span>
-                </button>
+          <div className="space-y-3.5 sm:space-y-4">
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="min-w-0 space-y-1">
+                  <label className="block text-xs font-medium text-slate-500">
+                    {t('trip.pickupLabel')}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setPickMode('pickup')}
+                    title={pickup.address}
+                    className={`flex min-h-[44px] w-full min-w-0 items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm transition-colors ${
+                      pickMode === 'pickup'
+                        ? 'border-emerald-600 bg-emerald-50/40 text-slate-900'
+                        : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-300'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-2 w-2 shrink-0 rounded-full bg-emerald-600"
+                    />
+                    <span className="truncate font-medium">{pickup.address}</span>
+                  </button>
+                </div>
+
+                <div className="min-w-0 space-y-1">
+                  <label
+                    htmlFor="rider-destination-input"
+                    className="block text-xs font-medium text-slate-500"
+                  >
+                    {t('trip.dropoffLabel')}
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="rider-destination-input"
+                      type="text"
+                      value={searchText}
+                      onFocus={() => {
+                        setPickMode('dropoff')
+                        setDestinationInputFocused(true)
+                      }}
+                      onBlur={() => {
+                        window.setTimeout(() => setDestinationInputFocused(false), 150)
+                      }}
+                      onChange={(e) => {
+                        setSearchText(e.target.value)
+                        if (!e.target.value.trim()) setDestination(undefined)
+                      }}
+                      placeholder={t('search.placeholder')}
+                      className={`min-h-[44px] w-full rounded-xl border bg-white py-2 pl-3 text-sm text-slate-900 outline-none transition-colors focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 ${
+                        searchText ? 'pr-9' : 'pr-3'
+                      } ${
+                        pickMode === 'dropoff'
+                          ? 'border-emerald-600'
+                          : 'border-slate-300'
+                      }`}
+                    />
+                    {searchText && (
+                      <button
+                        type="button"
+                        aria-label="Clear destination"
+                        onClick={() => clearDestination()}
+                        className="absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
               {destination && (
@@ -214,115 +340,50 @@ export function RiderPage() {
                     aria-label={t('trip.swapRoute')}
                     className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-100"
                   >
-                    <span aria-hidden="true">⇅</span>
+                    <span aria-hidden="true">⇄</span>
                     <span>{t('trip.swapRoute')}</span>
                   </button>
                 </div>
               )}
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="rider-destination-input"
-                  className="block text-xs font-medium text-slate-500"
-                >
-                  {t('trip.dropoffLabel')}
-                </label>
-                <div className="relative">
-                  <input
-                    id="rider-destination-input"
-                    type="text"
-                    value={searchText}
-                    onFocus={() => setPickMode('dropoff')}
-                    onChange={(e) => {
-                      setSearchText(e.target.value)
-                      if (!e.target.value.trim()) setDestination(undefined)
-                    }}
-                    placeholder={t('search.placeholder')}
-                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white pr-10 pl-3.5 py-2 text-sm text-slate-900 outline-none transition-colors focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
-                  />
-                  {searchText && (
+              {savedQuery.data && savedQuery.data.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-0.5">
+                  {savedQuery.data.map((saved) => (
                     <button
+                      key={saved.id}
                       type="button"
-                      aria-label="Clear destination"
-                      onClick={() => {
-                        setSearchText('')
-                        setDestination(undefined)
-                      }}
-                      className="absolute top-1/2 right-2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      onClick={() => handleSelectDestination(saved.place)}
+                      className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-emerald-500 hover:bg-emerald-50/50 hover:text-emerald-800"
                     >
-                      ✕
-                    </button>
-                  )}
-                </div>
-
-                {savedQuery.data && savedQuery.data.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {savedQuery.data.map((saved) => (
-                      <button
-                        key={saved.id}
-                        type="button"
-                        onClick={() => handleSelectDestination(saved.place)}
-                        className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-emerald-500 hover:bg-emerald-50/50 hover:text-emerald-800"
-                      >
-                        {formatSavedLabel(saved, t)} · {saved.place.address.split(',')[0]}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {debouncedQuery.length >= 2 && debouncedQuery !== destination?.address && (
-                  <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
-                    {searchQuery.isPending && (
-                      <p className="px-3.5 py-2.5 text-sm text-slate-500">{t('common.wait')}</p>
-                    )}
-                    {searchQuery.data?.length === 0 && (
-                      <p className="px-3.5 py-2.5 text-sm text-slate-500">{t('search.empty')}</p>
-                    )}
-                    {searchQuery.data?.map((place) => (
-                      <button
-                        key={`${place.lat}-${place.lng}-${place.address}`}
-                        type="button"
-                        onClick={() => handleSelectDestination(place)}
-                        className="flex min-h-[44px] w-full items-center px-3.5 py-2 text-left text-sm text-slate-800 hover:bg-slate-50"
-                      >
-                        {place.address}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {!destination && (
-              <div className="space-y-2 border-t border-slate-100 pt-3">
-                <p className="text-xs font-medium text-slate-500">
-                  {t('trip.popularDestinations')}
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {popularSpots.map((spot) => (
-                    <button
-                      key={spot.id}
-                      type="button"
-                      onClick={() =>
-                        handleSelectDestination({
-                          address: spot.address,
-                          lat: spot.lat,
-                          lng: spot.lng,
-                        })
-                      }
-                      className="flex min-h-[44px] items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-left text-xs font-medium text-slate-800 transition-colors hover:border-emerald-500 hover:bg-emerald-50/40"
-                    >
-                      <span className="truncate">
-                        {language === 'bn' ? spot.shortLabelBn : spot.shortLabelEn}
-                      </span>
-                      <span className="ml-2 text-slate-400" aria-hidden="true">
-                        →
-                      </span>
+                      {formatSavedLabel(saved, t)} · {saved.place.address.split(',')[0]}
                     </button>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+
+              {destinationInputFocused &&
+                debouncedQuery.length >= 2 &&
+                debouncedQuery !== destination?.address && (
+                <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
+                  {searchQuery.isPending && (
+                    <p className="px-3.5 py-2.5 text-sm text-slate-500">{t('common.wait')}</p>
+                  )}
+                  {searchQuery.data?.length === 0 && (
+                    <p className="px-3.5 py-2.5 text-sm text-slate-500">{t('search.empty')}</p>
+                  )}
+                  {searchQuery.data?.map((place) => (
+                    <button
+                      key={`${place.lat}-${place.lng}-${place.address}`}
+                      type="button"
+                      onClick={() => handleSelectDestination(place)}
+                      className="flex min-h-[44px] w-full items-center px-3.5 py-2 text-left text-sm text-slate-800 hover:bg-slate-50"
+                    >
+                      {place.address}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {destination && estimatedFare && (
               <div className="space-y-2 border-y border-slate-100 py-2.5">
@@ -343,7 +404,7 @@ export function RiderPage() {
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => savePlaceMutation.mutate('home')}
+                      onClick={() => handleSavePlace('home')}
                       className="min-h-[32px] font-medium text-emerald-700 hover:underline"
                     >
                       {t('places.saveAsHome')}
@@ -353,7 +414,7 @@ export function RiderPage() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => savePlaceMutation.mutate('work')}
+                      onClick={() => handleSavePlace('work')}
                       className="min-h-[32px] font-medium text-emerald-700 hover:underline"
                     >
                       {t('places.saveAsWork')}
@@ -394,20 +455,22 @@ export function RiderPage() {
               <p className="text-sm text-red-600">{requestMutation.error.message}</p>
             )}
 
-            <Button
-              type="button"
-              disabled={!destination}
-              loading={requestMutation.isPending}
-              className="min-h-[48px] rounded-xl text-base font-semibold active:scale-[0.99]"
-              onClick={() => {
-                if (!destination) return
-                requestMutation.mutate({ pickup, dropoff: destination, vehicleType })
-              }}
-            >
-              {estimatedFare
-                ? `${t('trip.request')} · ${formatRiderTaka(estimatedFare.total, language)}`
-                : t('trip.request')}
-            </Button>
+            <div className="space-y-1.5">
+              <Button
+                type="button"
+                disabled={!destination}
+                loading={requestMutation.isPending}
+                className="min-h-[48px] rounded-xl text-base font-semibold active:scale-[0.99]"
+                onClick={handleRequestRide}
+              >
+                {estimatedFare
+                  ? `${t('trip.request')} · ${formatRiderTaka(estimatedFare.total, language)}`
+                  : t('trip.request')}
+              </Button>
+              {!session && destination && (
+                <p className="text-center text-xs text-slate-500">{t('trip.requestGuestHint')}</p>
+              )}
+            </div>
           </div>
         )}
       </section>
@@ -421,7 +484,13 @@ export function RiderPage() {
           onPickPlace={handleMapPick}
           onRefinePlace={handleRefinePlace}
           onRouteMetrics={setGoogleRouteMetrics}
+          onLiveProgressChange={setGpsSnappedProgress}
           tripStatus={activeTrip?.status}
+          liveProgress={tripProgress.progress}
+          useLiveGps={tripProgress.useLiveGps}
+          gpsCoords={tripProgress.gpsCoords}
+          gpsErrorKey={tripProgress.gpsErrorKey}
+          onToggleLiveGps={tripProgress.toggleLiveGps}
           vehicleType={activeTrip ? activeTrip.vehicleType : vehicleType}
           interactive={!activeTrip}
         />
@@ -435,6 +504,11 @@ const TIMELINE_STEPS: Trip['status'][] = ['requested', 'accepted', 'driver_arriv
 function ActiveTripPanel({
   trip,
   paymentMethod,
+  liveProgress,
+  routeDurationSeconds,
+  useLiveGps,
+  gpsErrorKey,
+  onToggleLiveGps,
   showFare,
   onToggleFare,
   onCancel,
@@ -445,6 +519,11 @@ function ActiveTripPanel({
 }: {
   trip: Trip
   paymentMethod: PaymentMethod
+  liveProgress: number
+  routeDurationSeconds?: number
+  useLiveGps: boolean
+  gpsErrorKey: string | null
+  onToggleLiveGps: () => void
   showFare: boolean
   onToggleFare: () => void
   onCancel: () => void
@@ -462,6 +541,15 @@ function ActiveTripPanel({
   const currentStepIndex =
     trip.status === 'completed' ? TIMELINE_STEPS.length : TIMELINE_STEPS.indexOf(trip.status)
 
+  const traveledMeters = Math.round(trip.distanceMeters * liveProgress)
+  const remainingMeters = Math.max(0, trip.distanceMeters - traveledMeters)
+  const progressPct =
+    trip.status === 'completed' ? 100 : Math.min(100, Math.max(0, Math.round(liveProgress * 100)))
+  const estimatedDurationSec =
+    routeDurationSeconds ?? Math.max(180, Math.round(trip.distanceMeters / 6.2))
+  const remainingSec = Math.max(60, Math.round(estimatedDurationSec * (1 - liveProgress)))
+  const pctText = new Intl.NumberFormat(language === 'bn' ? 'bn-BD' : 'en-BD').format(progressPct)
+
   return (
     <div className="space-y-4">
       <div className="space-y-1">
@@ -474,6 +562,49 @@ function ActiveTripPanel({
         </p>
         <h2 className="text-2xl font-bold text-slate-900">{t(`trip.status.${trip.status}`)}</h2>
       </div>
+
+      {(trip.status === 'in_progress' || trip.status === 'completed') && (
+        <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-emerald-900">
+              {trip.status === 'completed'
+                ? t('trip.completedSummary', { dist: formatRiderKm(trip.distanceMeters, language) })
+                : t('trip.progressPercent', { pct: pctText })}
+            </span>
+            {trip.status === 'in_progress' && (
+              <button
+                type="button"
+                onClick={onToggleLiveGps}
+                className={`min-h-[30px] rounded-lg border px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                  useLiveGps
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                    : 'border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50'
+                }`}
+              >
+                {useLiveGps ? t('trip.liveGpsOn') : t('trip.liveGpsOff')}
+              </button>
+            )}
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-emerald-100">
+            <div
+              className="h-full w-full origin-left rounded-full bg-emerald-600 transition-transform duration-150"
+              style={{ transform: `scaleX(${progressPct / 100})` }}
+            />
+          </div>
+          {trip.status === 'in_progress' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+              <span className="font-mono tabular-nums">
+                {t('trip.traveled', { dist: formatRiderKm(traveledMeters, language) })} ·{' '}
+                {t('trip.remaining', { dist: formatRiderKm(remainingMeters, language) })}
+              </span>
+              <span className="font-medium text-emerald-800">
+                {t('trip.etaLeft', { eta: formatRoadDuration(remainingSec, language) })}
+              </span>
+            </div>
+          )}
+          {gpsErrorKey && <p className="text-[11px] text-amber-800">{t(gpsErrorKey)}</p>}
+        </div>
+      )}
 
       {trip.status !== 'cancelled' && (
         <div className="grid grid-cols-4 gap-2 pt-1">
