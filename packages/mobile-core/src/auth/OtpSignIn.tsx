@@ -13,12 +13,13 @@ import type { AuthApi } from './api'
 interface OtpSignInProps {
   authApi: AuthApi
   /** Which account type may use this app: 'rider' or 'driver'. */
-  role: UserRole
+  /** Accounts that may sign in to this app. */
+  roles: readonly UserRole[]
   onSignedIn: (session: AuthSession) => void
 }
 
 /** Phone number → SMS code → signed in. Used as-is by both apps. */
-export function OtpSignIn({ authApi, role, onSignedIn }: OtpSignInProps) {
+export function OtpSignIn({ authApi, roles, onSignedIn }: OtpSignInProps) {
   const { t } = useTranslation()
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')
@@ -28,12 +29,12 @@ export function OtpSignIn({ authApi, role, onSignedIn }: OtpSignInProps) {
   const checkCode = useMutation({
     mutationFn: authApi.verifyOtp,
     onSuccess: (session) => {
-      if (session.user.role === role) onSignedIn(session)
+      if (roles.includes(session.user.role)) onSignedIn(session)
     },
   })
 
   const codeSent = sendCode.isSuccess
-  const wrongRole = checkCode.isSuccess && checkCode.data.user.role !== role
+  const wrongRole = checkCode.isSuccess && !roles.includes(checkCode.data.user.role)
   const failure = checkCode.error ?? sendCode.error
   const errorMessage = wrongRole
     ? t('auth.wrongRole')

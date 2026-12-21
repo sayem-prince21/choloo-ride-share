@@ -106,6 +106,24 @@ modules/trips/
   (safe retries on weak networks), `outbox_events` (events that can't get lost) and
   `payments` exist as tables. Idempotency keys and the outbox are in use (see above); stops and payments come in later steps.
 
+## Driver verification (KYC)
+
+1. A new number signs in to the driver app and applies (`POST /drivers/me/apply`): the
+   account becomes a driver with `kyc_status = incomplete`.
+2. The driver saves details and vehicle, then uploads each document **directly to
+   private storage** with a 5-minute signed URL (`POST /drivers/me/kyc/upload-url`). The
+   URL fixes the file type, exact size and server-side encryption. The API then checks
+   the file is really there and belongs to that driver's folder
+   (`POST /drivers/me/kyc/documents`). Photos are compressed on the phone for slow networks.
+3. `POST /drivers/me/kyc/submit` → `pending_review`. No changes are possible while in review.
+4. Support can view applications (documents through 5-minute links); only super admins
+   decide: approve, reject with a reason and the documents to redo, suspend (the driver
+   leaves the map at once), reinstate. Each decision is audited and reaches the driver
+   live and by push, through the outbox.
+
+Storage is behind the `ObjectStorage` interface (S3 or any S3-compatible service;
+MinIO locally). In production the API refuses to start without it.
+
 ## Admin roles
 
 Admins have an `admin_role`: `super_admin` or `support`. What each may do is one table,

@@ -11,6 +11,8 @@ export const REALTIME_EVENTS = {
   offerWithdrawn: 'trip:offer-withdrawn',
   /** The driver's live position during a trip (payload: DriverPosition). */
   driverPosition: 'trip:driver-position',
+  /** The driver's verification status changed (payload: { status, reason }). */
+  kycUpdated: 'driver:kyc-updated',
 } as const
 
 export interface TripOffer {

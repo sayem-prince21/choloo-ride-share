@@ -18,6 +18,13 @@ const config: ExpoConfig = {
     'expo-localization',
     'expo-notifications',
     [
+      'expo-image-picker',
+      {
+        cameraPermission: 'Choloo needs the camera to photograph your documents and take a selfie.',
+        photosPermission: 'Choloo needs your photos to upload your documents.',
+      },
+    ],
+    [
       'expo-location',
       {
         // The driver app must keep sharing location while the phone is in a pocket.

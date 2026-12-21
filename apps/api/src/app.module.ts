@@ -13,6 +13,8 @@ import { RealtimeModule } from './modules/realtime/realtime.module.js'
 import { AuditModule } from './modules/audit/audit.module.js'
 import { TeamModule } from './modules/team/team.module.js'
 import { OutboxModule } from './infrastructure/outbox/outbox.module.js'
+import { StorageModule } from './infrastructure/storage/storage.module.js'
+import { KycModule } from './modules/kyc/kyc.module.js'
 import { PlacesModule } from './modules/places/places.module.js'
 import { PricingModule } from './modules/pricing/pricing.module.js'
 import { TripsModule } from './modules/trips/trips.module.js'
@@ -28,6 +30,7 @@ import { UsersModule } from './modules/users/users.module.js'
     DatabaseModule,
     RedisModule,
     OutboxModule,
+    StorageModule,
     RealtimeModule,
 
     // Feature modules: one per service in docs/architecture.md.
@@ -42,6 +45,7 @@ import { UsersModule } from './modules/users/users.module.js'
     PlacesModule,
     AuditModule,
     TeamModule,
+    KycModule,
   ],
 })
 export class AppModule {}

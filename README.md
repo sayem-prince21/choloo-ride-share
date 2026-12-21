@@ -89,8 +89,12 @@ UPDATE users SET role = 'admin', admin_role = 'super_admin' WHERE phone = '017XX
 From then on, super admins add the support team from the **Team** page of the admin panel.
 Every change made in the admin panel is kept in the **Audit log**.
 
-Until the driver verification screens land, add a test driver by hand after they sign
-in once with the driver app:
+Drivers join from the driver app: sign in with a new number, tap "Start as a driver",
+fill in details and vehicle, photograph the documents and send them. A super admin
+approves them on the **Drivers** page of the admin panel. Document uploads need the
+MinIO storage from `npm run db:up` and the `STORAGE_*` values from `apps/api/.env.example`.
+
+For a quick test driver without the app:
 
 ```sql
 UPDATE users SET role = 'driver', name = 'Karim' WHERE phone = '018XXXXXXXX';

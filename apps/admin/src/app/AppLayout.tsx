@@ -6,6 +6,7 @@ import { ADMIN_ROLE_LABELS } from '../shared/lib/admin-roles'
 
 const NAV_ITEMS: { to: string; label: string; permission: AdminPermission }[] = [
   { to: '/trips', label: 'Trips', permission: 'trips.view' },
+  { to: '/drivers', label: 'Drivers', permission: 'drivers.view' },
   { to: '/team', label: 'Team', permission: 'team.manage' },
   { to: '/audit', label: 'Audit log', permission: 'audit.view' },
 ]

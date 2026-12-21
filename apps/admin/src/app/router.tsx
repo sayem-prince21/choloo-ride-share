@@ -1,4 +1,6 @@
 import { Navigate, createBrowserRouter } from 'react-router'
+import { DriverDetailPage } from '../features/drivers/DriverDetailPage'
+import { DriversPage } from '../features/drivers/DriversPage'
 import { AuditPage } from '../features/audit/AuditPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { RequireAdmin } from '../features/auth/RequireAdmin'
@@ -23,6 +25,22 @@ export const router = createBrowserRouter([
         element: (
           <RequirePermission permission="trips.view">
             <TripsPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'drivers',
+        element: (
+          <RequirePermission permission="drivers.view">
+            <DriversPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'drivers/:id',
+        element: (
+          <RequirePermission permission="drivers.view">
+            <DriverDetailPage />
           </RequirePermission>
         ),
       },

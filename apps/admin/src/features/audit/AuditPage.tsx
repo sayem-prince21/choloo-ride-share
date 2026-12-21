@@ -11,6 +11,10 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   'team.role_changed': 'Changed role',
   'team.removed': 'Removed from team',
   'trip.cancelled': 'Cancelled trip',
+  'driver.approved': 'Approved driver',
+  'driver.rejected': 'Rejected driver',
+  'driver.suspended': 'Suspended driver',
+  'driver.reinstated': 'Reinstated driver',
 }
 
 export function AuditPage() {
@@ -96,6 +100,12 @@ function describe(entry: AuditEntry): string {
       return `${String(d['phone'])}: ${role(d['from'])} → ${role(d['to'])}`
     case 'team.removed':
       return `${String(d['phone'])} (was ${role(d['adminRole'])})`
+    case 'driver.approved':
+    case 'driver.reinstated':
+      return `Driver ${entry.targetId.slice(0, 8)}`
+    case 'driver.rejected':
+    case 'driver.suspended':
+      return `Driver ${entry.targetId.slice(0, 8)} — "${String(d['reason'])}"`
     case 'trip.cancelled':
       return `Trip ${entry.targetId.slice(0, 8)} — "${String(d['reason'])}"`
   }

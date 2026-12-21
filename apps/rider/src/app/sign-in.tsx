@@ -19,7 +19,7 @@ export default function SignInScreen() {
       <Text style={styles.subtitle}>{t('signIn.subtitle')}</Text>
       <OtpSignIn
         authApi={authApi}
-        role="rider"
+        roles={['rider']}
         onSignedIn={async (newSession) => {
           await signIn(newSession)
           router.replace('/')

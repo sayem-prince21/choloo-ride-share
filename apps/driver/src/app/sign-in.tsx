@@ -19,7 +19,8 @@ export default function SignInScreen() {
       <Text style={styles.subtitle}>{t('signIn.subtitle')}</Text>
       <OtpSignIn
         authApi={authApi}
-        role="driver"
+        // New numbers start as riders and join as drivers inside the app.
+        roles={['driver', 'rider']}
         onSignedIn={async (newSession) => {
           await signIn(newSession)
           router.replace('/')

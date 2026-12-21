@@ -97,6 +97,7 @@ export const drivers = pgTable('drivers', {
   kycStatus: kycStatus('kyc_status').notNull().default('incomplete'),
   /** Shown to the driver when rejected or suspended. */
   kycStatusReason: text('kyc_status_reason'),
+  kycSubmittedAt: timestamp('kyc_submitted_at', { withTimezone: true }),
   kycReviewedBy: uuid('kyc_reviewed_by').references(() => users.id),
   kycReviewedAt: timestamp('kyc_reviewed_at', { withTimezone: true }),
   createdAt: createdAt(),
