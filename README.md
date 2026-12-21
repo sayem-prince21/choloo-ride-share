@@ -53,15 +53,15 @@ Read [`docs/architecture.md`](docs/architecture.md) for how the parts fit togeth
 
 ## Getting started
 
-You need Node.js 22.12+ (24 recommended, see `.nvmrc`), pnpm 10, and Docker.
+You need Node.js 22.12+ (npm comes with it) and Docker.
 
 ```bash
-pnpm install
-pnpm db:up                                  # PostgreSQL + PostGIS and Redis in Docker
+npm install
+npm run db:up                                  # PostgreSQL + PostGIS and Redis in Docker
 cp apps/api/.env.example apps/api/.env      # then set JWT_SECRET
-pnpm --filter @choloo/types build
-pnpm --filter @choloo/api db:migrate        # create the tables
-pnpm dev                                    # API on :3000, admin on :5173
+npm run build -w @choloo/types
+npm run db:migrate -w @choloo/api        # create the tables
+npm run dev                                    # API on :3000, admin on :5173
 ```
 
 In development the API does not send real SMS: sign-in codes are printed in the API log.
@@ -72,7 +72,7 @@ Address search works without any key (a built-in list of Dhaka places); set
 
 ```bash
 cp apps/rider/.env.example apps/rider/.env   # set EXPO_PUBLIC_API_URL to your computer's LAN IP
-pnpm --filter @choloo/rider android          # builds a development build onto a phone or emulator
+npm run android -w @choloo/rider          # builds a development build onto a phone or emulator
 ```
 
 The driver app works the same way (`@choloo/driver`). Background location does not run in
@@ -91,14 +91,14 @@ Drivers also need a row in `drivers` with `approved_at` set. Fill `vehicle_model
 
 ## Everyday commands
 
-| Command                                 | What it does                                |
-| --------------------------------------- | ------------------------------------------- |
-| `pnpm dev`                              | Run the API and admin panel in watch mode   |
-| `pnpm --filter @choloo/rider start`     | Start Metro for the rider app               |
-| `pnpm lint`                             | ESLint everywhere                           |
-| `pnpm typecheck`                        | TypeScript everywhere                       |
-| `pnpm test`                             | Unit tests (API and admin)                  |
-| `pnpm build`                            | Production builds                           |
-| `pnpm format`                           | Prettier                                    |
-| `pnpm --filter @choloo/api db:generate` | Write a migration after editing `schema.ts` |
-| `pnpm --filter @choloo/api db:migrate`  | Apply pending migrations                    |
+| Command                              | What it does                                |
+| ------------------------------------ | ------------------------------------------- |
+| `npm run dev`                        | Run the API and admin panel in watch mode   |
+| `npm run start -w @choloo/rider`     | Start Metro for the rider app               |
+| `npm run lint`                       | ESLint everywhere                           |
+| `npm run typecheck`                  | TypeScript everywhere                       |
+| `npm run test`                       | Unit tests (API and admin)                  |
+| `npm run build`                      | Production builds                           |
+| `npm run format`                     | Prettier                                    |
+| `npm run db:generate -w @choloo/api` | Write a migration after editing `schema.ts` |
+| `npm run db:migrate -w @choloo/api`  | Apply pending migrations                    |

@@ -16,18 +16,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
-          cache: pnpm
+          node-version: 22
+          cache: npm
 
-      - run: pnpm install --frozen-lockfile
+      - run: npm ci
 
-      - run: pnpm format:check
+      - run: npm run format:check
 
-      - run: pnpm turbo run lint typecheck test build
+      - run: npx turbo run lint typecheck test build
 
   migrations:
     name: Database migrations apply cleanly
@@ -46,11 +44,10 @@ jobs:
       DATABASE_URL: postgres://choloo:choloo@localhost:5432/choloo
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @choloo/types build
-      - run: pnpm --filter @choloo/api db:migrate
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @choloo/types
+      - run: npm run db:migrate -w @choloo/api

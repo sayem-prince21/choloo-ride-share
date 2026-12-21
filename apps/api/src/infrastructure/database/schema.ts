@@ -1,6 +1,6 @@
 /**
- * The whole database schema in one place. `pnpm db:generate` turns changes here
- * into a SQL migration under ./drizzle — review it, then `pnpm db:migrate`.
+ * The whole database schema in one place. `npm run db:generate` turns changes here
+ * into a SQL migration under ./drizzle — review it, then `npm run db:migrate`.
  */
 import type { FareBreakdown } from '@choloo/types'
 import {

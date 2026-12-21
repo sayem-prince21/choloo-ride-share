@@ -1,5 +1,5 @@
-# Local development services. Start with `pnpm db:up` from the repo root.
-# Data persists in named volumes; `pnpm db:down -v` wipes it.
+# Local development services. Start with `npm run db:up` from the repo root.
+# Data persists in named volumes; `npm run db:down -- -v` wipes it.
 name: choloo
 
 services:

@@ -1,21 +1,21 @@
 import { Navigate, createBrowserRouter } from 'react-router'
-import { HistoryPage } from '../features/rider/HistoryPage'
-import { RiderLayout } from '../features/rider/RiderLayout'
-import { RiderPage } from '../features/rider/RiderPage'
-import { RiderProfilePage } from '../features/rider/RiderProfilePage'
-import { RiderSignInPage } from '../features/rider/RiderSignInPage'
-import { SavedPlacesPage } from '../features/rider/SavedPlacesPage'
+import { LoginPage } from '../features/auth/LoginPage'
+import { RequireAdmin } from '../features/auth/RequireAdmin'
+import { TripsPage } from '../features/trips/TripsPage'
+import { AppLayout } from './AppLayout'
 
 export const router = createBrowserRouter([
+  { path: '/login', element: <LoginPage /> },
   {
     path: '/',
-    element: <RiderLayout />,
+    element: (
+      <RequireAdmin>
+        <AppLayout />
+      </RequireAdmin>
+    ),
     children: [
-      { index: true, element: <RiderPage /> },
-      { path: 'history', element: <HistoryPage /> },
-      { path: 'places', element: <SavedPlacesPage /> },
-      { path: 'profile', element: <RiderProfilePage /> },
-      { path: 'sign-in', element: <RiderSignInPage /> },
+      { index: true, element: <Navigate to="/trips" replace /> },
+      { path: 'trips', element: <TripsPage /> },
     ],
   },
   { path: '*', element: <Navigate to="/" replace /> },

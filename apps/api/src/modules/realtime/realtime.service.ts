@@ -34,22 +34,11 @@ export class RealtimeService implements OnApplicationShutdown {
   ) {}
 
   attach(httpServer: HttpServer): void {
-    let adapter: ReturnType<typeof createAdapter> | undefined
-    if (typeof this.redis.duplicate === 'function') {
-      try {
-        const sub = this.redis.duplicate()
-        if (typeof (sub as unknown as { status?: string }).status === 'string') {
-          this.subscriber = sub
-          adapter = createAdapter(this.redis, this.subscriber)
-        }
-      } catch {
-        console.warn('[AI Studio] Realtime Redis adapter disabled — using in-memory adapter')
-      }
-    }
+    this.subscriber = this.redis.duplicate()
     this.io = new Server(httpServer, {
       path: '/realtime',
       cors: { origin: this.config.get('CORS_ORIGINS', { infer: true }) },
-      ...(adapter ? { adapter } : {}),
+      adapter: createAdapter(this.redis, this.subscriber),
     })
 
     this.io.use(async (socket, next) => {
