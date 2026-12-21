@@ -1,6 +1,9 @@
 /** Rider-only strings. Shared strings live in @choloo/mobile-core. */
 export const riderStrings = {
   bn: {
+    'pin.title': 'আপনার পিকআপ পিন',
+    'pin.hint': 'গাড়িতে ওঠার আগে চালককে এই পিন বলুন। পিন না মিললে রাইড শুরু হবে না।',
+    'pin.a11y': 'আপনার পিকআপ পিন {{pin}}',
     'signIn.title': 'চলো-তে স্বাগতম',
     'signIn.subtitle': 'রাইড নিতে আপনার মোবাইল নম্বর দিন',
     'trip.whereTo': 'গন্তব্য খুঁজুন বা ম্যাপে ট্যাপ করুন',
@@ -51,6 +54,9 @@ export const riderStrings = {
     'vehicle.car': 'কার',
   },
   en: {
+    'pin.title': 'Your pickup PIN',
+    'pin.hint': "Tell the driver this PIN before you get in. The ride can't start without it.",
+    'pin.a11y': 'Your pickup PIN is {{pin}}',
     'signIn.title': 'Welcome to Choloo',
     'signIn.subtitle': 'Enter your mobile number to get a ride',
     'trip.whereTo': 'Search a place or tap the map',

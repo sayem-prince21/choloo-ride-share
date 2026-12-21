@@ -46,6 +46,8 @@ const EnvSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),
+    /** Seconds a driver has to answer a ride offer. */
+    DISPATCH_OFFER_SECONDS: z.coerce.number().int().min(3).max(60).default(15),
     /** Platform commission in basis points (2000 = 20%). A placeholder until pricing is decided. */
     PLATFORM_COMMISSION_BPS: z.coerce.number().int().min(0).max(10_000).default(2000),
     /** This API's public address; payment providers call back to it. */

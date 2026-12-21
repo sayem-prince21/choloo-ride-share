@@ -18,6 +18,7 @@ import MapView, { Marker } from 'react-native-maps'
 import { realtime, tripApi } from '../../shared/api'
 import { DriverCard } from './DriverCard'
 import { PaymentStatus } from './PaymentStatus'
+import { PickupPin } from './PickupPin'
 import { RatingForm } from './RatingForm'
 
 const CANCELLABLE: Trip['status'][] = ['requested', 'accepted', 'driver_arrived']
@@ -80,6 +81,7 @@ export function TripScreen({ trip, onDismiss }: TripScreenProps) {
         {trip.status === 'requested' && <ActivityIndicator color={colors.brand} size="large" />}
         <Text style={styles.status}>{t(`trip.status.${trip.status}`)}</Text>
         {trip.driver && trip.status !== 'cancelled' && <DriverCard driver={trip.driver} />}
+        <PickupPin trip={trip} />
 
         <Text style={styles.route}>
           {trip.pickup.address} → {trip.dropoff.address}

@@ -1,4 +1,4 @@
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common'
+import { ConflictException, ForbiddenException, Inject, Injectable } from '@nestjs/common'
 import { REALTIME_EVENTS, VEHICLE_TYPES } from '@choloo/types'
 import type { Coordinates, DriverLocationUpdate, VehicleType } from '@choloo/types'
 import { Redis } from 'ioredis'
@@ -15,7 +15,12 @@ const keys = {
   alive: (driverId: string) => `drivers:alive:${driverId}`,
   /** The trip a driver is on, as JSON {tripId, riderId}; lets pings reach the rider without a DB query. */
   activeTrip: (driverId: string) => `drivers:active-trip:${driverId}`,
+  /** Set when the system took the driver offline; pings are refused until they go online again. */
+  paused: (driverId: string) => `drivers:paused:${driverId}`,
 }
+
+/** How long a forced-offline mark lasts if the driver never comes back. */
+const PAUSED_TTL_SECONDS = 12 * 3600
 
 export interface NearbyDriver {
   driverId: string
@@ -35,6 +40,11 @@ export class LocationService {
   ) {}
 
   async updateDriverLocation(driverId: string, update: DriverLocationUpdate): Promise<void> {
+    // The phone's background GPS keeps running; without this, a driver taken offline
+    // would be put straight back on the map by their next ping.
+    if (await this.redis.exists(keys.paused(driverId))) {
+      throw new ConflictException('You were taken offline. Tap "Go online" to get rides again.')
+    }
     const vehicleType = await this.approvedVehicleType(driverId)
     await this.redis
       .multi()
@@ -65,6 +75,17 @@ export class LocationService {
 
   async stopFollowing(driverId: string): Promise<void> {
     await this.redis.del(keys.activeTrip(driverId))
+  }
+
+  /** The system takes the driver offline (missed offers); they must tap "Go online" to return. */
+  async pause(driverId: string): Promise<void> {
+    await this.goOffline(driverId)
+    await this.redis.set(keys.paused(driverId), '1', 'EX', PAUSED_TTL_SECONDS)
+  }
+
+  /** The driver tapped "Go online". */
+  async resume(driverId: string): Promise<void> {
+    await this.redis.del(keys.paused(driverId))
   }
 
   /** Last known position of an online driver, or null. */
@@ -102,9 +123,14 @@ export class LocationService {
     )) as [string, string][]
 
     if (results.length === 0) return []
-    const alive = await this.redis.mget(results.map(([driverId]) => keys.alive(driverId)))
+    const ids = results.map(([driverId]) => driverId)
+    const [alive, busy] = await Promise.all([
+      this.redis.mget(ids.map(keys.alive)),
+      this.redis.mget(ids.map(keys.activeTrip)),
+    ])
+    // Online (pinged recently) and not already on a trip.
     return results
-      .filter((_, index) => alive[index] !== null)
+      .filter((_, index) => alive[index] !== null && busy[index] === null)
       .map(([driverId, distance]) => ({ driverId, distanceMeters: Number(distance) }))
   }
 

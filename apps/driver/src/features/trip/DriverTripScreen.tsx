@@ -1,7 +1,16 @@
-import { ApiError, Button, colors, formatTaka, spacing, tripKey } from '@choloo/mobile-core'
+import {
+  ApiError,
+  Button,
+  TextField,
+  colors,
+  formatTaka,
+  spacing,
+  tripKey,
+} from '@choloo/mobile-core'
 import type { Language } from '@choloo/mobile-core'
 import type { Place, Trip } from '@choloo/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { tripApi } from '../../shared/api'
@@ -14,10 +23,13 @@ export function DriverTripScreen({ trip, onDismiss }: { trip: Trip; onDismiss: (
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
 
+  const [pin, setPin] = useState('')
   const step = useMutation({
-    mutationFn: (action: 'arrived' | 'start' | 'complete' | 'cancel') => tripApi[action](trip.id),
+    mutationFn: (action: 'arrived' | 'start' | 'complete' | 'cancel') =>
+      action === 'start' ? tripApi.start(trip.id, pin) : tripApi[action](trip.id),
     onSuccess: (updated) => queryClient.setQueryData(tripKey(updated.id), updated),
   })
+  const needsPin = trip.status === 'driver_arrived'
 
   const heading: Place = trip.status === 'in_progress' ? trip.dropoff : trip.pickup
   const finished = trip.status === 'completed' || trip.status === 'cancelled'
@@ -42,11 +54,24 @@ export function DriverTripScreen({ trip, onDismiss }: { trip: Trip; onDismiss: (
           onPress={() => navigateTo(heading)}
         />
       )}
+      {needsPin && (
+        <TextField
+          label={t('driverTrip.pinLabel')}
+          placeholder="••••"
+          value={pin}
+          onChangeText={(text) => setPin(text.replace(/\D/g, '').slice(0, 4))}
+          keyboardType="number-pad"
+          maxLength={4}
+          textContentType="oneTimeCode"
+          accessibilityHint={t('driverTrip.pinHint')}
+        />
+      )}
       {next && (
         <Button
           label={t(`driverTrip.action.${next}`)}
           onPress={() => step.mutate(next)}
           loading={step.isPending}
+          disabled={needsPin && pin.length !== 4}
         />
       )}
       {CANCELLABLE.includes(trip.status) && (
@@ -59,13 +84,17 @@ export function DriverTripScreen({ trip, onDismiss }: { trip: Trip; onDismiss: (
       )}
       <DriverPayment trip={trip} />
       {finished && <Button label={t('trip.done')} onPress={onDismiss} />}
-      {step.error && (
-        <Text style={styles.error}>
-          {step.error instanceof ApiError ? step.error.message : t('error.generic')}
-        </Text>
-      )}
+      {step.error && <Text style={styles.error}>{errorText(step.error, t)}</Text>}
     </ScrollView>
   )
+}
+
+/** PIN mistakes in the driver's language; anything else as the server said it. */
+function errorText(error: Error, t: (key: string) => string): string {
+  if (!(error instanceof ApiError)) return t('error.generic')
+  if (error.status === 422) return t('driverTrip.wrongPin')
+  if (error.status === 429) return t('driverTrip.pinLocked')
+  return error.message
 }
 
 const NEXT_ACTION: Partial<Record<Trip['status'], 'arrived' | 'start' | 'complete'>> = {

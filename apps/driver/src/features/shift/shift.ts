@@ -17,6 +17,9 @@ export async function startShift(notification: {
   const background = await Location.requestBackgroundPermissionsAsync()
   if (background.status !== 'granted') return 'permission-denied'
 
+  // Lifts a "taken offline for missed requests" mark, if there is one.
+  await http('/drivers/me/location/online', { method: 'POST' })
+
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
     accuracy: Location.Accuracy.High,
     timeInterval: UPDATE_EVERY_MS,
@@ -34,8 +37,13 @@ export async function startShift(notification: {
 }
 
 export async function stopShift(): Promise<void> {
-  if (await isOnShift()) await Location.stopLocationUpdatesAsync(LOCATION_TASK)
+  await stopLocationUpdates()
   await http('/drivers/me/location', { method: 'DELETE' })
+}
+
+/** Stops GPS on the phone only (the server already knows the driver is offline). */
+export async function stopLocationUpdates(): Promise<void> {
+  if (await isOnShift()) await Location.stopLocationUpdatesAsync(LOCATION_TASK)
 }
 
 export function isOnShift(): Promise<boolean> {

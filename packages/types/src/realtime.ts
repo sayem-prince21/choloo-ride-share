@@ -13,12 +13,36 @@ export const REALTIME_EVENTS = {
   driverPosition: 'trip:driver-position',
   /** The driver's verification status changed (payload: { status, reason }). */
   kycUpdated: 'driver:kyc-updated',
+  /** The driver missed several offers in a row and was taken offline (payload: { reason }). */
+  forcedOffline: 'driver:forced-offline',
+  /** To the rider only, when a driver accepts: the 4-digit pickup PIN (payload: { tripId, pin }). */
+  pickupPin: 'trip:pickup-pin',
 } as const
 
 export interface TripOffer {
   trip: Trip
   /** Straight-line distance from the driver to the pickup point. */
   distanceToPickupMeters: number
+  /** Rough minutes to reach the pickup in Dhaka traffic. */
+  pickupEtaMinutes: number
+  /** What the driver keeps after the platform commission, in poisha. */
+  driverEarningsPoisha: number
+  /** The offer disappears after this moment (server time, ISO). */
+  expiresAt: string
+  /** Seconds left when this was sent; the app counts down from this, not its own clock. */
+  secondsLeft: number
+}
+
+/** GET /drivers/me/stats: the last 30 days. */
+export interface DriverStats {
+  offers: number
+  accepted: number
+  rejected: number
+  expired: number
+  /** 0–1, accepted ÷ offers. Null with no offers yet. */
+  acceptanceRate: number | null
+  /** 0–1, trips the driver cancelled ÷ trips accepted. Null with none accepted. */
+  cancellationRate: number | null
 }
 
 export interface DriverPosition {

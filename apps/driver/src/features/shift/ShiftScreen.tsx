@@ -1,15 +1,19 @@
-import { Button, colors, spacing } from '@choloo/mobile-core'
+import { Button, colors, formatNumber, spacing, useRealtimeEvent } from '@choloo/mobile-core'
+import type { Language } from '@choloo/mobile-core'
+import { REALTIME_EVENTS } from '@choloo/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { useState } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
+import { realtime, tripApi } from '../../shared/api'
 import { useSession } from '../../shared/session'
 import { OffersList } from '../trip/OffersList'
-import { isOnShift, startShift, stopShift } from './shift'
+import { isOnShift, startShift, stopLocationUpdates, stopShift } from './shift'
 
 const SHIFT_QUERY_KEY = ['shift']
 
 export function ShiftScreen() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const signOut = useSession((state) => state.signOut)
 
@@ -22,6 +26,14 @@ export function ShiftScreen() {
     onSettled: refresh,
   })
   const goOffline = useMutation({ mutationFn: stopShift, onSettled: refresh })
+  const stats = useQuery({ queryKey: ['driver-stats'], queryFn: tripApi.myStats })
+
+  // Three requests ran out in a row: the server took the driver offline.
+  const [forcedOffline, setForcedOffline] = useState(false)
+  useRealtimeEvent(realtime, REALTIME_EVENTS.forcedOffline, () => {
+    setForcedOffline(true)
+    void stopLocationUpdates().finally(refresh)
+  })
 
   const isOnline = online.data === true
   const permissionDenied = goOnline.data === 'permission-denied'
@@ -32,12 +44,27 @@ export function ShiftScreen() {
       <Text style={styles.title}>{isOnline ? t('shift.online') : t('shift.offline')}</Text>
       <Text style={styles.hint}>{isOnline ? t('shift.onlineHint') : t('shift.offlineHint')}</Text>
       {permissionDenied && <Text style={styles.error}>{t('shift.needPermission')}</Text>}
+      {forcedOffline && !isOnline && <Text style={styles.error}>{t('shift.forcedOffline')}</Text>}
+      {stats.data?.acceptanceRate != null && (
+        <Text style={styles.stats}>
+          {t('shift.acceptance', {
+            percent: formatNumber(
+              Math.round(stats.data.acceptanceRate * 100),
+              i18n.language as Language,
+            ),
+          })}
+        </Text>
+      )}
 
       {isOnline && <OffersList />}
 
       <Button
         label={isOnline ? t('shift.goOffline') : t('shift.goOnline')}
-        onPress={() => (isOnline ? goOffline.mutate() : goOnline.mutate())}
+        onPress={() => {
+          setForcedOffline(false)
+          if (isOnline) goOffline.mutate()
+          else goOnline.mutate()
+        }}
         loading={online.isPending || goOnline.isPending || goOffline.isPending}
         variant={isOnline ? 'secondary' : 'primary'}
       />
@@ -61,4 +88,5 @@ const styles = StyleSheet.create({
   title: { fontSize: 26, fontWeight: '700', color: colors.text, textAlign: 'center' },
   hint: { fontSize: 16, color: colors.muted, textAlign: 'center', marginBottom: spacing.lg },
   error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
+  stats: { color: colors.muted, fontSize: 14, textAlign: 'center' },
 })

@@ -174,6 +174,11 @@ export const trips = pgTable(
     dropoffPoint: point('dropoff_point').notNull(),
     quotedFarePoisha: integer('quoted_fare_poisha').notNull(),
     paymentMethod: paymentMethod('payment_method').notNull().default('cash'),
+    /**
+     * 4 digits the rider tells the driver at pickup; the driver can start the trip only
+     * with it. Only ever sent to the rider.
+     */
+    pickupPin: varchar('pickup_pin', { length: 4 }),
     /** Null only for trips created before breakdowns were stored. */
     fareBreakdown: jsonb('fare_breakdown').$type<FareBreakdown>(),
     distanceMeters: integer('distance_meters').notNull(),
@@ -191,12 +196,54 @@ export const trips = pgTable(
     uniqueIndex('trips_one_active_per_rider_idx')
       .on(table.riderId)
       .where(sql`${table.status} IN ('requested', 'accepted', 'driver_arrived', 'in_progress')`),
+    // …and a driver at most one trip they are on.
+    uniqueIndex('trips_one_active_per_driver_idx')
+      .on(table.driverId)
+      .where(sql`${table.status} IN ('accepted', 'driver_arrived', 'in_progress')`),
     // Open requests a driver may be offered; admin lists by status.
     index('trips_status_vehicle_requested_idx').on(
       table.status,
       table.vehicleType,
       table.requestedAt.desc(),
     ),
+  ],
+)
+
+export const offerResponse = pgEnum('offer_response', [
+  'accepted',
+  'rejected',
+  'expired',
+  'withdrawn',
+])
+
+/**
+ * Every offer of a trip to a driver, and what became of it. Source of truth for who may
+ * accept a trip (only a driver with an open offer) and for acceptance-rate statistics.
+ * `withdrawn` = someone else took the trip or the rider cancelled; it doesn't count
+ * against the driver.
+ */
+export const tripOffers = pgTable(
+  'trip_offers',
+  {
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    driverId: uuid('driver_id')
+      .notNull()
+      .references(() => users.id),
+    distanceMeters: integer('distance_meters').notNull(),
+    offeredAt: timestamp('offered_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    /** Null while open. */
+    response: offerResponse('response'),
+    respondedAt: timestamp('responded_at', { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.tripId, table.driverId] }),
+    index('trip_offers_driver_offered_idx').on(table.driverId, table.offeredAt),
+    index('trip_offers_open_idx')
+      .on(table.expiresAt)
+      .where(sql`${table.response} IS NULL`),
   ],
 )
 

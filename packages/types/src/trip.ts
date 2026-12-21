@@ -113,3 +113,9 @@ export const MyTripsQuerySchema = z.object({
   before: z.string().datetime().optional(),
 })
 export type MyTripsQuery = z.infer<typeof MyTripsQuerySchema>
+
+/** Body of POST /trips/:id/start: the PIN the rider tells the driver. */
+export const StartTripSchema = z.object({
+  pin: z.string().regex(/^\d{4}$/, 'The PIN has 4 digits'),
+})
+export type StartTripInput = z.infer<typeof StartTripSchema>

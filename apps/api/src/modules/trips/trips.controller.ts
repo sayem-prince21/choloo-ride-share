@@ -1,6 +1,28 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common'
-import { MyTripsQuerySchema, RateTripSchema, RequestTripSchema } from '@choloo/types'
-import type { MyTripsQuery, RateTripInput, RequestTripInput, Trip, TripOffer } from '@choloo/types'
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+} from '@nestjs/common'
+import {
+  MyTripsQuerySchema,
+  RateTripSchema,
+  RequestTripSchema,
+  StartTripSchema,
+} from '@choloo/types'
+import type {
+  MyTripsQuery,
+  RateTripInput,
+  RequestTripInput,
+  StartTripInput,
+  Trip,
+  TripOffer,
+} from '@choloo/types'
 import { Idempotent } from '../../common/idempotency/idempotency.interceptor.js'
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js'
 import { Auth, CurrentUser } from '../auth/auth.decorators.js'
@@ -76,8 +98,30 @@ export class TripsController {
 
   @Post(':id/start')
   @Auth('driver')
-  start(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() driver: AuthUser): Promise<Trip> {
-    return this.trips.start(id, driver)
+  start(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() driver: AuthUser,
+    @Body(new ZodValidationPipe(StartTripSchema)) input: StartTripInput,
+  ): Promise<Trip> {
+    return this.trips.start(id, driver, input.pin)
+  }
+
+  /** The driver turns an offer down. */
+  @Post(':id/reject')
+  @Auth('driver')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  reject(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() driver: AuthUser): Promise<void> {
+    return this.trips.reject(id, driver)
+  }
+
+  /** The rider's pickup PIN (also pushed live when a driver accepts). */
+  @Get(':id/pickup-pin')
+  @Auth('rider')
+  pickupPin(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() rider: AuthUser,
+  ): Promise<{ pin: string }> {
+    return this.trips.pickupPin(id, rider)
   }
 
   @Post(':id/complete')

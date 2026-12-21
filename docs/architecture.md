@@ -49,18 +49,34 @@ modules/trips/
 2. `TripsService` refuses if the rider already has an active trip, quotes the fare through
    `PricingService`, and saves the trip plus a `trip_events` row in one transaction.
 3. `DispatchService` asks `LocationService` for online drivers within 3 km (Redis
-   `GEOSEARCH`), ranks them, and offers the trip to up to five of them at once: a
-   `trip:offered` socket event plus a push notification. The offered driver ids are kept in
-   Redis for two minutes.
-4. A driver calls `POST /trips/:id/accept`. The update only succeeds
-   `WHERE status = 'requested'`, so when two drivers accept at once exactly one wins and the
-   other gets `409 Conflict`. The other drivers receive `trip:offer-withdrawn`.
-5. From then on the driver's location pings are forwarded to the rider as
+   `GEOSEARCH`) who are **not already on a trip**, ranks them, and offers the trip to up to
+   five at once. Each offer is a `trip_offers` row (trip, driver, distance, `expires_at`) plus
+   a `trip:offered` socket event and a push. The offer shows the driver's take-home pay
+   (fare − commission), a pickup ETA and the payment method, and lasts
+   `DISPATCH_OFFER_SECONDS` (15 s). It carries `secondsLeft`, because phone clocks in the
+   field are often minutes off.
+4. A driver accepts (`POST /trips/:id/accept`) or declines (`POST /trips/:id/reject`).
+   Accepting claims the driver's own open, unexpired offer **in the same transaction** as the
+   status change, so only a driver who was offered the trip can take it, and the
+   `WHERE status = 'requested'` update means exactly one of two racing drivers wins. A unique
+   index also stops one driver from holding two active trips. The other open offers become
+   `withdrawn` and those drivers get `trip:offer-withdrawn`.
+5. When an offer round runs out, a delayed outbox event (`trip.offer_check`) marks unanswered
+   offers `expired` and offers the trip to the next drivers. With nobody nearby it looks again
+   every 20 s, for up to 10 minutes. Three expired offers in a row take a driver offline:
+   `driver:forced-offline`, and their GPS pings are refused (409) until they tap "Go online"
+   (`POST /drivers/me/location/online`), so the phone's background GPS can't silently put
+   them back. `GET /drivers/me/stats` gives 30-day acceptance and cancellation rates;
+   withdrawn offers don't count against the driver.
+6. On accept the server makes a random 4-digit **pickup PIN**. Only the rider sees it
+   (`trip:pickup-pin` event, `GET /trips/:id/pickup-pin`); the driver must type it to start
+   the ride (`POST /trips/:id/start {pin}`, compared in constant time). Five wrong tries lock
+   it for 10 minutes. This stops wrong-passenger pickups.
+7. From then on the driver's location pings are forwarded to the rider as
    `trip:driver-position`, and every status change reaches both apps as `trip:updated`
-   (plus a push to whoever did not make the change).
-6. The driver moves the trip through `driver_arrived → in_progress → completed`. Every move is
-   checked by the state machine and recorded in `trip_events`.
-7. After completion the rider can rate the driver once (`POST /trips/:id/rating`).
+   (plus a push to whoever did not make the change). Every move is checked by the state
+   machine and recorded in `trip_events`.
+8. After completion the rider can rate the driver once (`POST /trips/:id/rating`).
 
 ## Realtime and push
 

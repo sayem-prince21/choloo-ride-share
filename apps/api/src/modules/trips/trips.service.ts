@@ -1,7 +1,10 @@
+import { randomInt, timingSafeEqual } from 'node:crypto'
 import type { OnModuleInit } from '@nestjs/common'
 import {
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -21,6 +24,8 @@ import type {
 } from '@choloo/types'
 import { and, desc, eq, inArray, lt } from 'drizzle-orm'
 import { haversineMeters } from '../../common/geo/haversine.js'
+import { REDIS } from '../../infrastructure/redis/redis.module.js'
+import { Redis } from 'ioredis'
 import { DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
 import { payments, ratings, tripEvents, trips } from '../../infrastructure/database/schema.js'
@@ -30,7 +35,8 @@ import type { Env } from '../../config/env.js'
 import { OutboxService } from '../../infrastructure/outbox/outbox.service.js'
 import type { OutboxEvent } from '../../infrastructure/outbox/outbox.service.js'
 import { AuditService } from '../audit/audit.service.js'
-import { DispatchService } from '../dispatch/dispatch.service.js'
+import { DispatchService, OFFER_CHECK } from '../dispatch/dispatch.service.js'
+import { REDISPATCH_FOR_MS } from '../dispatch/domain/offer-terms.js'
 import { LocationService } from '../location/location.service.js'
 import { PushService } from '../notifications/push.service.js'
 import { tripStatusText } from '../notifications/trip-messages.js'
@@ -45,6 +51,7 @@ import {
 import { toTrip } from './trips.mapper.js'
 
 type TripRow = typeof trips.$inferSelect
+type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
 /** Timestamp column to fill when a trip reaches a status. */
 const STATUS_TIMESTAMP: Partial<Record<TripStatus, 'acceptedAt' | 'completedAt' | 'cancelledAt'>> =
@@ -69,12 +76,16 @@ export class TripsService implements OnModuleInit {
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
     private readonly config: ConfigService<Env, true>,
+    @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
   onModuleInit(): void {
     this.outbox.register<TripRequestedEvent>(TOPICS.requested, (event) => this.onRequested(event))
     this.outbox.register<TripStatusChangedEvent>(TOPICS.statusChanged, (event) =>
       this.onStatusChanged(event),
+    )
+    this.outbox.register<{ tripId: string }>(OFFER_CHECK, ({ payload }) =>
+      this.onOfferCheck(payload.tripId),
     )
   }
 
@@ -172,23 +183,41 @@ export class TripsService implements OnModuleInit {
 
   /** Open trips this driver was offered and that nobody has taken yet. */
   async listOffers(driver: AuthUser): Promise<TripOffer[]> {
-    const vehicleType = await this.users.findApprovedDriverVehicle(driver.id)
-    if (!vehicleType) return []
-    const position = await this.location.getPosition(driver.id, vehicleType)
-    if (!position) return []
-
-    const open = await this.db
+    const open = await this.dispatch.openOffersFor(driver.id)
+    if (open.length === 0) return []
+    const rows = await this.db
       .select()
       .from(trips)
-      .where(and(eq(trips.status, 'requested'), eq(trips.vehicleType, vehicleType)))
-      .orderBy(desc(trips.requestedAt))
-      .limit(20)
-    const offered: TripOffer[] = []
-    for (const trip of await this.hydrate(open)) {
-      if (!(await this.dispatch.wasOffered(trip.id, driver.id))) continue
-      offered.push({ trip, distanceToPickupMeters: this.dispatch.distanceToPickup(position, trip) })
+      .where(
+        and(
+          inArray(
+            trips.id,
+            open.map((offer) => offer.tripId),
+          ),
+          eq(trips.status, 'requested'),
+        ),
+      )
+    const byId = new Map(open.map((offer) => [offer.tripId, offer]))
+    return (await this.hydrate(rows)).flatMap((trip) => {
+      const offer = byId.get(trip.id)
+      return offer ? [this.dispatch.toOffer(trip, offer.distanceMeters, offer.expiresAt)] : []
+    })
+  }
+
+  /** The driver turns an offer down. */
+  async reject(tripId: string, driver: AuthUser): Promise<void> {
+    await this.dispatch.reject(tripId, driver.id)
+    this.outbox.nudge()
+  }
+
+  /** The rider's 4-digit pickup PIN, while the driver is on the way or waiting. */
+  async pickupPin(tripId: string, rider: AuthUser): Promise<{ pin: string }> {
+    const row = await this.findRow(tripId)
+    if (row.riderId !== rider.id) throw new NotFoundException('Trip not found')
+    if (!row.pickupPin || !['accepted', 'driver_arrived'].includes(row.status)) {
+      throw new ConflictException('There is no pickup PIN for this trip now')
     }
-    return offered
+    return { pin: row.pickupPin }
   }
 
   /** The rider rates the driver of a completed trip. One rating per trip. */
@@ -225,7 +254,25 @@ export class TripsService implements OnModuleInit {
   async accept(tripId: string, driver: AuthUser): Promise<Trip> {
     const row = await this.findRow(tripId)
     await this.assertApprovedDriverFor(driver.id, row)
-    return this.moveTo(row, 'accepted', driver.id, { driverId: driver.id })
+    const [busy] = await this.db
+      .select({ id: trips.id })
+      .from(trips)
+      .where(
+        and(
+          eq(trips.driverId, driver.id),
+          inArray(trips.status, ['accepted', 'driver_arrived', 'in_progress']),
+        ),
+      )
+      .limit(1)
+    if (busy) throw new ConflictException('Finish your current trip first')
+    return this.moveTo(
+      row,
+      'accepted',
+      driver.id,
+      { driverId: driver.id, pickupPin: String(randomInt(0, 10_000)).padStart(4, '0') },
+      // Only a driver holding an open offer may take the trip.
+      (tx) => this.dispatch.claimOffer(tx, row.id, driver.id),
+    )
   }
 
   async markDriverArrived(tripId: string, driver: AuthUser): Promise<Trip> {
@@ -234,9 +281,28 @@ export class TripsService implements OnModuleInit {
     return this.moveTo(row, 'driver_arrived', driver.id)
   }
 
-  async start(tripId: string, driver: AuthUser): Promise<Trip> {
+  /**
+   * The driver starts the ride with the PIN the rider tells them, so nobody drives off
+   * with the wrong passenger. Five wrong tries lock it for ten minutes.
+   */
+  async start(tripId: string, driver: AuthUser, pin: string): Promise<Trip> {
     const row = await this.findRow(tripId)
     this.assertAssignedDriver(row, driver)
+    const failsKey = `trips:pin-fails:${row.id}`
+    if (Number(await this.redis.get(failsKey)) >= 5) {
+      throw new HttpException(
+        'Too many wrong PINs. Ask the rider and try again in a few minutes.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      )
+    }
+    const expected = Buffer.from(row.pickupPin ?? '----')
+    const given = Buffer.from(pin.padEnd(4).slice(0, 4))
+    if (!row.pickupPin || !timingSafeEqual(expected, given)) {
+      await this.redis.multi().incr(failsKey).expire(failsKey, 600).exec()
+      throw new UnprocessableEntityException(
+        'Wrong PIN. Ask the rider for the 4-digit PIN in their app.',
+      )
+    }
     return this.moveTo(row, 'in_progress', driver.id)
   }
 
@@ -276,7 +342,9 @@ export class TripsService implements OnModuleInit {
     row: TripRow,
     to: TripStatus,
     actorId: string,
-    extra: Partial<Pick<TripRow, 'driverId'>> = {},
+    extra: Partial<Pick<TripRow, 'driverId' | 'pickupPin'>> = {},
+    /** Runs first inside the same transaction; throwing aborts the change. */
+    guard?: (tx: Tx) => Promise<void>,
   ): Promise<Trip> {
     try {
       assertCanTransition(row.status, to)
@@ -287,6 +355,7 @@ export class TripsService implements OnModuleInit {
     const timestampColumn = STATUS_TIMESTAMP[to]
 
     const updated = await this.db.transaction(async (tx) => {
+      if (guard) await guard(tx)
       const [next] = await tx
         .update(trips)
         .set({ status: to, ...extra, ...(timestampColumn && { [timestampColumn]: new Date() }) })
@@ -305,6 +374,7 @@ export class TripsService implements OnModuleInit {
         actorId,
       }
       await this.outbox.add(tx, TOPICS.statusChanged, row.id, event)
+      if (to === 'cancelled') await this.dispatch.withdrawOpenOffers(tx, row.id)
       // Payments reacts to this (cash is recorded as paid).
       if (to === 'completed')
         await this.outbox.add(tx, 'trip.completed', row.id, { tripId: row.id })
@@ -332,9 +402,16 @@ export class TripsService implements OnModuleInit {
     const { tripId, riderId, driverId, from, to, actorId } = payload
     if (to === 'accepted' && driverId) {
       await this.location.startFollowing(driverId, tripId, riderId)
-      await this.dispatch.withdrawOffer(tripId, driverId)
+      await this.dispatch.notifyWithdrawn(tripId, driverId)
+      // The rider (and only the rider) gets the pickup PIN.
+      const [row] = await this.db
+        .select({ pin: trips.pickupPin })
+        .from(trips)
+        .where(eq(trips.id, tripId))
+      if (row?.pin)
+        this.realtime.toUser(riderId, REALTIME_EVENTS.pickupPin, { tripId, pin: row.pin })
     }
-    if (to === 'cancelled' && from === 'requested') await this.dispatch.withdrawOffer(tripId)
+    if (to === 'cancelled' && from === 'requested') await this.dispatch.notifyWithdrawn(tripId)
     if ((to === 'completed' || to === 'cancelled') && driverId) {
       await this.location.stopFollowing(driverId)
     }
@@ -363,6 +440,15 @@ export class TripsService implements OnModuleInit {
           : `${method} payments are not available right now`,
       )
     }
+  }
+
+  /** An offer round ran out (or was rejected): expire what's late, then offer again if needed. */
+  private async onOfferCheck(tripId: string): Promise<void> {
+    const stillOpen = await this.dispatch.expireOffers(tripId)
+    const trip = await this.currentTrip(tripId)
+    if (!trip || trip.status !== 'requested' || stillOpen > 0) return
+    if (Date.now() - Date.parse(trip.requestedAt) > REDISPATCH_FOR_MS) return
+    await this.dispatch.offerTrip(trip)
   }
 
   private async currentTrip(tripId: string): Promise<Trip | null> {

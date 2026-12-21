@@ -55,9 +55,20 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
     private readonly config: ConfigService<Env, true>,
   ) {}
 
-  /** Records an event. Pass the transaction that makes the change it describes. */
-  async add(writer: Writer, topic: string, aggregateId: string, payload: unknown): Promise<void> {
-    await writer.insert(outboxEvents).values({ topic, aggregateId, payload })
+  /**
+   * Records an event. Pass the transaction that makes the change it describes.
+   * `notBefore` delays delivery (e.g. "check this offer when it expires").
+   */
+  async add(
+    writer: Writer,
+    topic: string,
+    aggregateId: string,
+    payload: unknown,
+    notBefore?: Date,
+  ): Promise<void> {
+    await writer
+      .insert(outboxEvents)
+      .values({ topic, aggregateId, payload, ...(notBefore && { availableAt: notBefore }) })
   }
 
   register<P>(topic: string, handler: OutboxHandler<P>): void {

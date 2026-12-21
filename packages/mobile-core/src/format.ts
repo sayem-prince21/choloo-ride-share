@@ -10,3 +10,10 @@ export function formatTaka(amount: Poisha, language: Language): string {
   )
   return `৳${number}`
 }
+
+/** A whole number in the app's language: "১২" in bn, "12" in en. */
+export function formatNumber(value: number, language: Language): string {
+  return new Intl.NumberFormat(language === 'bn' ? 'bn-BD' : 'en-BD', {
+    maximumFractionDigits: 1,
+  }).format(value)
+}

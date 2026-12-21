@@ -1,4 +1,5 @@
 import type {
+  DriverStats,
   MyTripsQuery,
   RateTripInput,
   RequestTripInput,
@@ -34,6 +35,8 @@ export function createTripApi(http: Http) {
     },
     cancel: (id: string) => post<Trip>(`/trips/${id}/cancel`),
     rate: (id: string, input: RateTripInput) => post<Trip>(`/trips/${id}/rating`, input),
+    /** The 4-digit code the rider tells the driver at pickup. */
+    pickupPin: (id: string) => http<{ pin: string }>(`/trips/${id}/pickup-pin`),
     /** After the trip: pay online. Same key for retries of one attempt. */
     startPayment: (id: string, method: 'bkash' | 'card', idempotencyKey: string) =>
       post<StartedPayment>(
@@ -48,8 +51,11 @@ export function createTripApi(http: Http) {
       }),
     offers: () => http<TripOffer[]>('/trips/offers'),
     accept: (id: string) => post<Trip>(`/trips/${id}/accept`),
+    reject: (id: string) => post<void>(`/trips/${id}/reject`),
     arrived: (id: string) => post<Trip>(`/trips/${id}/arrived`),
-    start: (id: string) => post<Trip>(`/trips/${id}/start`),
+    /** Needs the rider's pickup PIN. */
+    start: (id: string, pin: string) => post<Trip>(`/trips/${id}/start`, { pin }),
+    myStats: () => http<DriverStats>('/drivers/me/stats'),
     complete: (id: string) => post<Trip>(`/trips/${id}/complete`),
   }
 }

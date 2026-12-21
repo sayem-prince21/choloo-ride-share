@@ -71,6 +71,13 @@
       "when": 1797852884884,
       "tag": "0009_payments-refunds",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797853779001,
+      "tag": "0010_trip-offers-pickup-pin-one-trip-per-driver",
+      "breakpoints": true
     }
   ]
 }

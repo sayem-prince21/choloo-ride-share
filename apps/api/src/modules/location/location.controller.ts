@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, HttpCode, HttpStatus, Put } from '@nestjs/common'
+import { Body, Controller, Delete, HttpCode, HttpStatus, Post, Put } from '@nestjs/common'
 import { DriverLocationUpdateSchema } from '@choloo/types'
 import type { DriverLocationUpdate } from '@choloo/types'
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js'
@@ -20,6 +20,13 @@ export class LocationController {
     @Body(new ZodValidationPipe(DriverLocationUpdateSchema)) update: DriverLocationUpdate,
   ): Promise<void> {
     await this.location.updateDriverLocation(driver.id, update)
+  }
+
+  /** The driver tapped "Go online": lifts a forced-offline mark before pings start. */
+  @Post('online')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async goOnline(@CurrentUser() driver: AuthUser): Promise<void> {
+    await this.location.resume(driver.id)
   }
 
   /** The driver tapped "go offline". */
