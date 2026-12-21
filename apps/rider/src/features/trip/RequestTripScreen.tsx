@@ -1,8 +1,8 @@
-import { ApiError, Button, colors, spacing } from '@choloo/mobile-core'
-import type { Place, Trip, VehicleType } from '@choloo/types'
+import { ApiError, Button, colors, newIdempotencyKey, spacing } from '@choloo/mobile-core'
+import type { Place, RequestTripInput, Trip, VehicleType } from '@choloo/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
 import MapView, { Marker } from 'react-native-maps'
@@ -30,7 +30,19 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
   const [destination, setDestination] = useState<Place>()
   const [vehicleType, setVehicleType] = useState<VehicleType>('bike')
 
-  const request = useMutation({ mutationFn: tripApi.request, onSuccess: onRequested })
+  // One key per booking: tapping "Request" again after a network timeout re-sends the
+  // same key, so the server can't create a second ride. A new choice gets a new key.
+  const bookingKey = useRef(newIdempotencyKey())
+  useEffect(() => {
+    bookingKey.current = newIdempotencyKey()
+  }, [destination, vehicleType])
+  const request = useMutation({
+    mutationFn: (input: RequestTripInput) => tripApi.request(input, bookingKey.current),
+    onSuccess: (trip) => {
+      bookingKey.current = newIdempotencyKey()
+      onRequested(trip)
+    },
+  })
   const save = useMutation({
     mutationFn: (label: 'home' | 'work') => placesApi.save({ label, place: destination as Place }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['saved-places'] }),

@@ -75,6 +75,23 @@ modules/trips/
 - **Apps never trust sockets alone.** On start-up they call `GET /trips/active` (and drivers
   `GET /trips/offers`) so a missed event cannot leave a screen stale.
 
+## Reliability: outbox and idempotency
+
+- **Transactional outbox.** A trip change and the event describing it are written in one
+  database transaction (`outbox_events`). A relay inside every API copy then delivers the
+  event: socket updates, push notifications, driver offers, live-location following.
+  Copies share the work with `SELECT … FOR UPDATE SKIP LOCKED`. If the process stops
+  after the commit, the event waits in the table and the next relay delivers it. Delivery
+  is at least once, so handlers are written to be safe to run twice. A failing event is
+  retried after 2 s, 4 s, 8 s… (at most 5 min apart); after 10 attempts it stays as a dead
+  letter (`attempts >= 10`, `last_error` says why).
+- **Idempotency-Key.** `POST /trips` accepts an `Idempotency-Key` header. A retry with the
+  same key returns the first answer (marked `Idempotent-Replayed: true`) instead of
+  booking twice; the same key with a different body is refused (422). The rider app sends
+  one key per booking attempt. Keys are kept for 24 hours.
+- **One unfinished trip per rider** is a unique index, so even two requests arriving at
+  the same instant can't create two rides.
+
 ## Data model notes
 
 - **Money** is always integer poisha. `ledger_entries` is a double-entry ledger: each
@@ -87,7 +104,7 @@ modules/trips/
   driver with an active vehicle can go online or accept trips.
 - **Ready for the next steps:** `trip_stops` (multi-stop rides), `idempotency_keys`
   (safe retries on weak networks), `outbox_events` (events that can't get lost) and
-  `payments` exist as tables; the code that uses them comes in the following steps.
+  `payments` exist as tables. Idempotency keys and the outbox are in use (see above); stops and payments come in later steps.
 
 ## Admin roles
 

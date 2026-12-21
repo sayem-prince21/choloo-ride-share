@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common'
 import { MyTripsQuerySchema, RateTripSchema, RequestTripSchema } from '@choloo/types'
 import type { MyTripsQuery, RateTripInput, RequestTripInput, Trip, TripOffer } from '@choloo/types'
+import { Idempotent } from '../../common/idempotency/idempotency.interceptor.js'
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js'
 import { Auth, CurrentUser } from '../auth/auth.decorators.js'
 import type { AuthUser } from '../auth/auth.types.js'
@@ -12,6 +13,8 @@ export class TripsController {
 
   @Post()
   @Auth('rider')
+  /** Retried bookings (same Idempotency-Key) return the first trip, never a second one. */
+  @Idempotent()
   request(
     @CurrentUser() rider: AuthUser,
     @Body(new ZodValidationPipe(RequestTripSchema)) input: RequestTripInput,

@@ -1,6 +1,7 @@
 import 'reflect-metadata'
 import { ConfigService } from '@nestjs/config'
 import { NestFactory } from '@nestjs/core'
+import helmet from 'helmet'
 import { Logger } from 'nestjs-pino'
 import { AppModule } from './app.module.js'
 import { RealtimeService } from './modules/realtime/realtime.service.js'
@@ -12,6 +13,8 @@ async function bootstrap(): Promise<void> {
 
   app.useLogger(app.get(Logger))
   app.setGlobalPrefix('api/v1')
+  // Security headers (HSTS, no MIME sniffing, no framing, …).
+  app.use(helmet())
   app.enableCors({ origin: config.get('CORS_ORIGINS', { infer: true }) })
   app.enableShutdownHooks()
   // Behind Nginx (and Cloudflare) the client IP arrives in X-Forwarded-For. Trust

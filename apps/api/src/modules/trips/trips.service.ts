@@ -1,3 +1,4 @@
+import type { OnModuleInit } from '@nestjs/common'
 import {
   ConflictException,
   ForbiddenException,
@@ -22,6 +23,8 @@ import { DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
 import { ratings, tripEvents, trips } from '../../infrastructure/database/schema.js'
 import type { AuthUser } from '../auth/auth.types.js'
+import { OutboxService } from '../../infrastructure/outbox/outbox.service.js'
+import type { OutboxEvent } from '../../infrastructure/outbox/outbox.service.js'
 import { AuditService } from '../audit/audit.service.js'
 import { DispatchService } from '../dispatch/dispatch.service.js'
 import { LocationService } from '../location/location.service.js'
@@ -48,7 +51,7 @@ const STATUS_TIMESTAMP: Partial<Record<TripStatus, 'acceptedAt' | 'completedAt' 
   }
 
 @Injectable()
-export class TripsService {
+export class TripsService implements OnModuleInit {
   private readonly logger = new Logger(TripsService.name)
 
   constructor(
@@ -60,7 +63,15 @@ export class TripsService {
     private readonly push: PushService,
     private readonly location: LocationService,
     private readonly audit: AuditService,
+    private readonly outbox: OutboxService,
   ) {}
+
+  onModuleInit(): void {
+    this.outbox.register<TripRequestedEvent>(TOPICS.requested, (event) => this.onRequested(event))
+    this.outbox.register<TripStatusChangedEvent>(TOPICS.statusChanged, (event) =>
+      this.onStatusChanged(event),
+    )
+  }
 
   async requestTrip(riderId: string, input: RequestTripInput): Promise<Trip> {
     const [active] = await this.db
@@ -73,32 +84,41 @@ export class TripsService {
     const distanceMeters = Math.round(haversineMeters(input.pickup, input.dropoff))
     const fare = this.pricing.quote(input.vehicleType, distanceMeters)
 
-    const row = await this.db.transaction(async (tx) => {
-      const [created] = await tx
-        .insert(trips)
-        .values({
-          riderId,
-          vehicleType: input.vehicleType,
-          pickupAddress: input.pickup.address,
-          pickupPoint: { x: input.pickup.lng, y: input.pickup.lat },
-          dropoffAddress: input.dropoff.address,
-          dropoffPoint: { x: input.dropoff.lng, y: input.dropoff.lat },
-          quotedFarePoisha: fare.total,
-          fareBreakdown: fare,
-          distanceMeters,
-        })
-        .returning()
-      if (!created) throw new Error('Insert returned no trip')
-      await tx
-        .insert(tripEvents)
-        .values({ tripId: created.id, toStatus: 'requested', actorId: riderId })
-      return created
-    })
+    const row = await this.db
+      .transaction(async (tx) => {
+        const [created] = await tx
+          .insert(trips)
+          .values({
+            riderId,
+            vehicleType: input.vehicleType,
+            pickupAddress: input.pickup.address,
+            pickupPoint: { x: input.pickup.lng, y: input.pickup.lat },
+            dropoffAddress: input.dropoff.address,
+            dropoffPoint: { x: input.dropoff.lng, y: input.dropoff.lat },
+            quotedFarePoisha: fare.total,
+            fareBreakdown: fare,
+            distanceMeters,
+          })
+          .returning()
+        if (!created) throw new Error('Insert returned no trip')
+        await tx
+          .insert(tripEvents)
+          .values({ tripId: created.id, toStatus: 'requested', actorId: riderId })
+        const event: TripRequestedEvent = { tripId: created.id, riderId }
+        await this.outbox.add(tx, TOPICS.requested, created.id, event)
+        return created
+      })
+      .catch((error: unknown) => {
+        // The one-active-trip-per-rider index caught a simultaneous second request.
+        if (isUniqueViolation(error, 'trips_one_active_per_rider_idx')) {
+          throw new ConflictException('You already have a trip in progress')
+        }
+        throw error
+      })
 
+    this.outbox.nudge()
     const [trip] = await this.hydrate([row])
     if (!trip) throw new Error('Trip vanished after creation')
-    this.publish(trip, riderId)
-    await this.dispatch.offerTrip(trip)
     return trip
   }
 
@@ -198,10 +218,7 @@ export class TripsService {
   async accept(tripId: string, driver: AuthUser): Promise<Trip> {
     const row = await this.findRow(tripId)
     await this.assertApprovedDriverFor(driver.id, row)
-    const trip = await this.moveTo(row, 'accepted', driver.id, { driverId: driver.id })
-    await this.location.startFollowing(driver.id, trip.id, trip.riderId)
-    await this.dispatch.withdrawOffer(trip.id, driver.id)
-    return trip
+    return this.moveTo(row, 'accepted', driver.id, { driverId: driver.id })
   }
 
   async markDriverArrived(tripId: string, driver: AuthUser): Promise<Trip> {
@@ -219,9 +236,7 @@ export class TripsService {
   async complete(tripId: string, driver: AuthUser): Promise<Trip> {
     const row = await this.findRow(tripId)
     this.assertAssignedDriver(row, driver)
-    const trip = await this.moveTo(row, 'completed', driver.id)
-    await this.location.stopFollowing(driver.id)
-    return trip
+    return this.moveTo(row, 'completed', driver.id)
   }
 
   async cancel(tripId: string, user: AuthUser): Promise<Trip> {
@@ -229,17 +244,13 @@ export class TripsService {
     if (row.riderId !== user.id && row.driverId !== user.id) {
       throw new NotFoundException('Trip not found')
     }
-    const trip = await this.moveTo(row, 'cancelled', user.id)
-    if (row.status === 'requested') await this.dispatch.withdrawOffer(trip.id)
-    return trip
+    return this.moveTo(row, 'cancelled', user.id)
   }
 
   /** An admin cancels someone else's trip. Both apps hear about it as usual. */
   async adminCancel(tripId: string, admin: AuthUser, reason: string): Promise<Trip> {
     const row = await this.findRow(tripId)
     const trip = await this.moveTo(row, 'cancelled', admin.id)
-    if (row.status === 'requested') await this.dispatch.withdrawOffer(trip.id)
-    if (row.driverId) await this.location.stopFollowing(row.driverId)
     await this.audit.record({
       actorId: admin.id,
       action: 'trip.cancelled',
@@ -278,22 +289,59 @@ export class TripsService {
       await tx
         .insert(tripEvents)
         .values({ tripId: row.id, fromStatus: row.status, toStatus: to, actorId })
+      const event: TripStatusChangedEvent = {
+        tripId: row.id,
+        riderId: next.riderId,
+        driverId: next.driverId,
+        from: row.status,
+        to,
+        actorId,
+      }
+      await this.outbox.add(tx, TOPICS.statusChanged, row.id, event)
       return next
     })
 
     if (!updated) throw new ConflictException('The trip changed meanwhile; refresh and try again')
+    this.outbox.nudge()
     const [trip] = await this.hydrate([updated])
     if (!trip) throw new Error('Trip vanished after update')
-    this.publish(trip, actorId)
-    if (to === 'cancelled' && row.driverId === actorId) await this.location.stopFollowing(actorId)
     return trip
+  }
+
+  // ---- Outbox handlers. They may run more than once, so each step is safe to repeat.
+
+  private async onRequested({ payload }: OutboxEvent<TripRequestedEvent>): Promise<void> {
+    const trip = await this.currentTrip(payload.tripId)
+    if (!trip) return
+    this.publish(trip, payload.riderId, 'requested')
+    // Only offer a trip that is still open (it may have been cancelled meanwhile).
+    if (trip.status === 'requested') await this.dispatch.offerTrip(trip)
+  }
+
+  private async onStatusChanged({ payload }: OutboxEvent<TripStatusChangedEvent>): Promise<void> {
+    const { tripId, riderId, driverId, from, to, actorId } = payload
+    if (to === 'accepted' && driverId) {
+      await this.location.startFollowing(driverId, tripId, riderId)
+      await this.dispatch.withdrawOffer(tripId, driverId)
+    }
+    if (to === 'cancelled' && from === 'requested') await this.dispatch.withdrawOffer(tripId)
+    if ((to === 'completed' || to === 'cancelled') && driverId) {
+      await this.location.stopFollowing(driverId)
+    }
+    const trip = await this.currentTrip(tripId)
+    if (trip) this.publish(trip, actorId, to)
+  }
+
+  private async currentTrip(tripId: string): Promise<Trip | null> {
+    const [row] = await this.db.select().from(trips).where(eq(trips.id, tripId)).limit(1)
+    return row ? ((await this.hydrate([row]))[0] ?? null) : null
   }
 
   /**
    * Tells the rider and driver apps, live, that the trip changed, and pushes a
    * notification to whoever did not make the change themselves.
    */
-  private publish(trip: Trip, actorId: string): void {
+  private publish(trip: Trip, actorId: string, status: TripStatus): void {
     const participants = [trip.riderId, ...(trip.driverId ? [trip.driverId] : [])]
     this.realtime.toUsers(participants, REALTIME_EVENTS.tripUpdated, trip)
 
@@ -301,12 +349,8 @@ export class TripsService {
       const audience = userId === trip.riderId ? 'rider' : 'driver'
       void this.push.notifyUsers(
         [userId],
-        (language) => tripStatusText(trip.status, audience, language),
-        {
-          tripId: trip.id,
-          kind: 'trip',
-          status: trip.status,
-        },
+        (language) => tripStatusText(status, audience, language),
+        { tripId: trip.id, kind: 'trip', status },
       )
     }
   }
@@ -352,4 +396,29 @@ export class TripsService {
       throw new ForbiddenException(`This trip needs a ${row.vehicleType}`)
     }
   }
+}
+
+const TOPICS = {
+  requested: 'trip.requested',
+  statusChanged: 'trip.status_changed',
+} as const
+
+interface TripRequestedEvent {
+  tripId: string
+  riderId: string
+}
+
+interface TripStatusChangedEvent {
+  tripId: string
+  riderId: string
+  driverId: string | null
+  from: TripStatus
+  to: TripStatus
+  actorId: string
+}
+
+function isUniqueViolation(error: unknown, constraint: string): boolean {
+  const cause = (error as { cause?: { code?: string; constraint?: string } }).cause ?? error
+  const pg = cause as { code?: string; constraint?: string }
+  return pg.code === '23505' && pg.constraint === constraint
 }

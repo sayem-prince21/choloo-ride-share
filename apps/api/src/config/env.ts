@@ -20,6 +20,14 @@ const EnvSchema = z.object({
    * How many proxies sit in front of the API (e.g. 1 for Nginx, 2 for Cloudflare + Nginx).
    * Needed to see the real client IP for rate limits. 0 = trust none (direct exposure).
    */
+  /**
+   * Whether this process delivers outbox events. Leave on: several copies can run it
+   * together safely. Turn off only for a process that must not send anything.
+   */
+  OUTBOX_RELAY_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
   /** Optional. Without it, address search uses a small built-in list of Dhaka places. */
   GOOGLE_MAPS_API_KEY: z.string().min(1).optional(),

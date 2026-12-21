@@ -12,8 +12,8 @@ export class HealthController {
     @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
-  /** Liveness: the process is up. Used by the load balancer. */
-  @Get()
+  /** Liveness: the process is up. `/health` is kept for older probes. */
+  @Get(['live', ''])
   live(): { status: 'ok' } {
     return { status: 'ok' }
   }

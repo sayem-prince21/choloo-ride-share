@@ -3,11 +3,20 @@ import type { Http } from '../api/http'
 
 /** Every trip endpoint the apps use. Rider-only and driver-only calls share one object. */
 export function createTripApi(http: Http) {
-  const post = <T>(path: string, body?: unknown) =>
-    http<T>(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined })
+  const post = <T>(path: string, body?: unknown, headers?: Record<string, string>) =>
+    http<T>(path, {
+      method: 'POST',
+      body: body ? JSON.stringify(body) : undefined,
+      ...(headers && { headers }),
+    })
 
   return {
-    request: (input: RequestTripInput) => post<Trip>('/trips', input),
+    /**
+     * Pass the same `idempotencyKey` when retrying one booking (after a timeout on a
+     * weak network): the server then returns the first trip instead of making a second.
+     */
+    request: (input: RequestTripInput, idempotencyKey: string) =>
+      post<Trip>('/trips', input, { 'Idempotency-Key': idempotencyKey }),
     get: (id: string) => http<Trip>(`/trips/${id}`),
     active: () => http<Trip | null>('/trips/active'),
     mine: (query: Partial<MyTripsQuery> = {}) => {
@@ -27,3 +36,8 @@ export function createTripApi(http: Http) {
   }
 }
 export type TripApi = ReturnType<typeof createTripApi>
+
+/** A random key for one user action (one booking). Not a secret, only unique. */
+export function newIdempotencyKey(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+}

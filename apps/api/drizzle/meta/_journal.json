@@ -50,6 +50,13 @@
       "when": 1797851213460,
       "tag": "0006_immutable-ledger-and-audit",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797851697873,
+      "tag": "0007_one-active-trip-per-rider",
+      "breakpoints": true
     }
   ]
 }

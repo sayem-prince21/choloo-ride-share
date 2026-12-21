@@ -185,6 +185,11 @@ export const trips = pgTable(
     // Ride history pages: one person's trips, newest first.
     index('trips_rider_requested_idx').on(table.riderId, table.requestedAt.desc()),
     index('trips_driver_requested_idx').on(table.driverId, table.requestedAt.desc()),
+    // A rider has at most one trip that isn't finished. Enforced here because two
+    // requests arriving at the same moment would both pass a check in code.
+    uniqueIndex('trips_one_active_per_rider_idx')
+      .on(table.riderId)
+      .where(sql`${table.status} IN ('requested', 'accepted', 'driver_arrived', 'in_progress')`),
     // Open requests a driver may be offered; admin lists by status.
     index('trips_status_vehicle_requested_idx').on(
       table.status,
