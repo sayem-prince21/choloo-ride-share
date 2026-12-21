@@ -89,6 +89,24 @@ migration, outside a transaction); add `NOT NULL` only after back-filling; never
 column in one step. Migration 0005 moved driver vehicles to their own table and dropped
 the old columns in one go. That is fine only because Choloo has not launched yet.
 
+## Background worker
+
+- The `worker` container runs the same image as the API with `node dist/worker.js`. It
+  serves no HTTP, has no ports, and sends the queued push notifications. The API copies run
+  with `PUSH_WORKER_ENABLED=false`, so pushes never compete with requests for CPU.
+- It sits on the `data` network (Postgres, Redis) and on `edge`, because it must reach Expo
+  on the internet.
+- More throughput: copy the `worker` service as `worker-2`. BullMQ hands each job to one
+  worker.
+- **Is it alive?** Each worker writes a heartbeat to Redis every 20 s. Admin → **System**
+  lists live workers; if none are there, pushes are waiting in the queue, not lost.
+- **Stuck or failed work** (Admin → System, super admin):
+  - Failed push jobs: those that gave up after 5 tries, or that Expo refused outright. Fix
+    the cause, then **Retry** or **Discard**.
+  - Dead outbox events: those that failed 10 times. **Retry** gives them a fresh set of
+    tries.
+  - Every action is in the audit log.
+
 ## Adding capacity
 
 - **More API copies on the same server:** add `api-4: *api` to the compose file and a

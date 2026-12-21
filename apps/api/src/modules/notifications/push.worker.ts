@@ -1,3 +1,4 @@
+import { hostname } from 'node:os'
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
@@ -8,10 +9,17 @@ import type { Env } from '../../config/env.js'
 import { DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
 import { deviceTokens } from '../../infrastructure/database/schema.js'
+import { REDIS } from '../../infrastructure/redis/redis.module.js'
+import type { Redis } from 'ioredis'
 import { PUSH_JOB_OPTIONS, PUSH_QUEUE, PUSH_QUEUE_NAME, bullConnection } from './push-queue.js'
 import type { PushJob } from './push-queue.js'
 import { PUSH_SENDER, RetryablePushError } from './push-sender.js'
 import type { PushMessage, PushSender } from './push-sender.js'
+
+/** Each worker process says it is alive this often; the admin System page lists them. */
+export const HEARTBEAT_PREFIX = 'workers:heartbeat:'
+const HEARTBEAT_EVERY_MS = 20_000
+const HEARTBEAT_TTL_SECONDS = 60
 
 /** Expo's word for a phone that uninstalled the app or turned notifications off for good. */
 const DEAD_TOKEN = 'DeviceNotRegistered'
@@ -24,12 +32,15 @@ const DEAD_TOKEN = 'DeviceNotRegistered'
 export class PushWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('PushWorker')
   private worker?: Worker
+  private heartbeat?: NodeJS.Timeout
+  private readonly workerId = `${hostname()}:${process.pid}`
 
   constructor(
     private readonly config: ConfigService<Env, true>,
     @Inject(PUSH_SENDER) private readonly sender: PushSender,
     @Inject(PUSH_QUEUE) private readonly queue: Queue,
     @Inject(DATABASE) private readonly db: Database,
+    @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
   onModuleInit(): void {
@@ -38,6 +49,17 @@ export class PushWorker implements OnModuleInit, OnModuleDestroy {
       connection: bullConnection(this.config.get('REDIS_URL', { infer: true })),
       concurrency: 5,
     })
+    const beat = () =>
+      void this.redis
+        .set(
+          `${HEARTBEAT_PREFIX}${this.workerId}`,
+          new Date().toISOString(),
+          'EX',
+          HEARTBEAT_TTL_SECONDS,
+        )
+        .catch(() => undefined)
+    beat()
+    this.heartbeat = setInterval(beat, HEARTBEAT_EVERY_MS)
     this.worker.on('failed', (job, error) => {
       if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
         this.logger.error(`Push job ${job.id} (${job.name}) gave up: ${error.message}`)
@@ -46,7 +68,9 @@ export class PushWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
+    clearInterval(this.heartbeat)
     await this.worker?.close()
+    await this.redis.del(`${HEARTBEAT_PREFIX}${this.workerId}`).catch(() => undefined)
   }
 
   private async process(job: Job): Promise<void> {

@@ -27,6 +27,9 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   'deposit.recorded': 'Recorded a driver deposit',
   'quest.created': 'Created a quest',
   'quest.deactivated': 'Turned off a quest',
+  'job.retried': 'Retried a failed job',
+  'job.discarded': 'Discarded a failed job',
+  'outbox.retried': 'Retried a dead event',
 }
 
 export function AuditPage() {
@@ -123,6 +126,11 @@ function describe(entry: AuditEntry): string {
     case 'promo.created':
     case 'promo.deactivated':
       return String(d['code'])
+    case 'job.retried':
+    case 'job.discarded':
+      return `Job #${entry.targetId} (${String(d['name'])})`
+    case 'outbox.retried':
+      return `Event #${entry.targetId} (${String(d['topic'])})`
     case 'quest.created':
     case 'quest.deactivated':
       return String(d['title'])

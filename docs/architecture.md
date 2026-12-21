@@ -259,6 +259,9 @@ modules/trips/
   each API copy, and BullMQ hands each job to one of them. To separate it, run
   `node dist/worker.js` (same image, no HTTP, outbox relay off) and set
   `PUSH_WORKER_ENABLED=false` on the API copies.
+- Production runs the worker as its own container (see docs/deployment.md → Background
+  worker); Admin → System shows live workers, queue counts, failed jobs and dead outbox
+  events, with retry/discard (super admin, audited).
 - Settings: `EXPO_PUSH_URL` / `EXPO_RECEIPTS_URL` (tests point these at a fake),
   `EXPO_ACCESS_TOKEN` if Expo enhanced push security is on.
 

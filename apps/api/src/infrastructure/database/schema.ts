@@ -717,7 +717,8 @@ export const auditLog = pgTable(
       .references(() => users.id),
     action: auditAction('action').notNull(),
     targetType: varchar('target_type', { length: 20 }).notNull(),
-    targetId: uuid('target_id').notNull(),
+    /** A UUID for most targets; a queue job or outbox event id for system actions. */
+    targetId: varchar('target_id', { length: 64 }).notNull(),
     details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt(),
   },

@@ -26,6 +26,8 @@ export const ADMIN_PERMISSIONS = {
   /** Pay drivers out and record their deposits: money leaves or enters the business. */
   'payouts.manage': ['super_admin'],
   'quests.manage': ['super_admin'],
+  /** See and retry failed background work. */
+  'system.manage': ['super_admin'],
   'team.manage': ['super_admin'],
   'audit.view': ['super_admin'],
 } as const satisfies Record<string, readonly AdminRole[]>
@@ -73,6 +75,9 @@ export const AUDIT_ACTIONS = [
   'deposit.recorded',
   'quest.created',
   'quest.deactivated',
+  'job.retried',
+  'job.discarded',
+  'outbox.retried',
 ] as const
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 
@@ -81,7 +86,8 @@ export interface AuditEntry {
   id: string
   actor: { id: string; name: string | null; phone: string }
   action: AuditAction
-  targetType: 'user' | 'trip' | 'driver' | 'payment' | 'sos' | 'promo' | 'payout' | 'quest'
+  targetType:
+    'user' | 'trip' | 'driver' | 'payment' | 'sos' | 'promo' | 'payout' | 'quest' | 'job' | 'outbox'
   targetId: string
   details: Record<string, unknown>
   createdAt: string

@@ -10,6 +10,7 @@ import { PayoutsPage } from '../features/payouts/PayoutsPage'
 import { PromosPage } from '../features/promos/PromosPage'
 import { QuestsPage } from '../features/quests/QuestsPage'
 import { SosPage } from '../features/safety/SosPage'
+import { SystemPage } from '../features/system/SystemPage'
 import { TeamPage } from '../features/team/TeamPage'
 import { TicketDetailPage } from '../features/tickets/TicketDetailPage'
 import { TicketsPage } from '../features/tickets/TicketsPage'
@@ -104,6 +105,14 @@ export const router = createBrowserRouter([
         element: (
           <RequirePermission permission="trips.view">
             <DemandPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'system',
+        element: (
+          <RequirePermission permission="system.manage">
+            <SystemPage />
           </RequirePermission>
         ),
       },
