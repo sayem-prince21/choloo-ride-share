@@ -26,7 +26,8 @@ export function PaymentStatus({ trip }: { trip: Trip }) {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const attemptKey = useRef(newIdempotencyKey())
-  const amount = formatTaka(trip.fare.total, i18n.language as Language)
+  // What is left after promo and credit.
+  const amount = formatTaka(trip.amountDuePoisha, i18n.language as Language)
   const payment = trip.payment
   const paid = payment && ['captured', 'partially_refunded', 'refunded'].includes(payment.status)
 
@@ -46,7 +47,10 @@ export function PaymentStatus({ trip }: { trip: Trip }) {
   if (paid) {
     return (
       <Text style={styles.paid}>
-        {t('pay.paidWith', { method: t(`pay.${payment.method}`), amount })}
+        {t('pay.paidWith', {
+          method: t(`pay.${payment.method}`),
+          amount: formatTaka(payment.amountPoisha, i18n.language as Language),
+        })}
         {payment.refundedPoisha > 0 &&
           ` · ${t('pay.refunded', { amount: formatTaka(payment.refundedPoisha, i18n.language as Language) })}`}
       </Text>

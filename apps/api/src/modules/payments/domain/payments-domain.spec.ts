@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { commissionOf, poishaToTakaString, takaStringToPoisha } from './money.js'
-import { isBalanced, refundPostings, tripPaymentPostings } from './postings.js'
+import {
+  creditGrantPostings,
+  creditUsePostings,
+  isBalanced,
+  refundPostings,
+  tripPaymentPostings,
+} from './postings.js'
+import type { Posting } from './postings.js'
 import { isValidSslcommerzSignature, signLikeSslcommerz } from './sslcommerz-signature.js'
 
 describe('money', () => {
@@ -107,5 +114,70 @@ describe('SSLCommerz signature', () => {
     expect(isValidSslcommerzSignature({ ...signed, amount: '1.00' }, 'store-pass')).toBe(false)
     expect(isValidSslcommerzSignature(signed, 'other-pass')).toBe(false)
     expect(isValidSslcommerzSignature(body, 'store-pass')).toBe(false)
+  })
+})
+
+describe('promo and credit postings', () => {
+  const sum = (postings: Posting[], account: string, direction: 'debit' | 'credit') =>
+    postings
+      .filter((p) => p.account === account && p.direction === direction)
+      .reduce((total, p) => total + p.amountPoisha, 0)
+
+  it('driver earnings and commission come from the full fare, whatever the discount', () => {
+    const plain = tripPaymentPostings({
+      farePoisha: 20000,
+      commissionBps: 2000,
+      driverId: 'd',
+      online: false,
+    })
+    const promo = tripPaymentPostings({
+      farePoisha: 20000,
+      commissionBps: 2000,
+      driverId: 'd',
+      online: false,
+      discountPoisha: 5000,
+      creditPoisha: 3000,
+      riderId: 'r',
+    })
+    expect(sum(promo, 'driver_earnings', 'credit')).toBe(sum(plain, 'driver_earnings', 'credit'))
+    expect(sum(promo, 'platform_commission', 'credit')).toBe(4000)
+    expect(sum(promo, 'driver_cash_held', 'debit')).toBe(12000)
+    expect(sum(promo, 'platform_promotions', 'debit')).toBe(5000)
+    expect(sum(promo, 'rider_fares', 'debit')).toBe(3000)
+    expect(isBalanced(promo)).toBe(true)
+  })
+
+  it('a fully covered ride has no cash line and still balances', () => {
+    const covered = tripPaymentPostings({
+      farePoisha: 9000,
+      commissionBps: 2000,
+      driverId: 'd',
+      online: false,
+      discountPoisha: 4000,
+      creditPoisha: 5000,
+      riderId: 'r',
+    })
+    expect(covered.some((p) => p.account === 'driver_cash_held')).toBe(false)
+    expect(isBalanced(covered)).toBe(true)
+  })
+
+  it('refuses discount + credit above the fare', () => {
+    expect(() =>
+      tripPaymentPostings({
+        farePoisha: 100,
+        commissionBps: 0,
+        driverId: 'd',
+        online: true,
+        discountPoisha: 80,
+        creditPoisha: 30,
+        riderId: 'r',
+      }),
+    ).toThrow(RangeError)
+  })
+
+  it('grant and use of credit balance', () => {
+    expect(isBalanced(creditGrantPostings('r', 5000))).toBe(true)
+    expect(isBalanced(creditUsePostings('r', 5000))).toBe(true)
+    expect(() => creditGrantPostings('r', 0)).toThrow(RangeError)
   })
 })

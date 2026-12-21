@@ -13,6 +13,7 @@ import { ConfigService } from '@nestjs/config'
 import type { PaymentMethod, RefundInput, StartedPayment } from '@choloo/types'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { Env } from '../../config/env.js'
+import { isUniqueViolation } from '../../common/database/errors.js'
 import { DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
 import { paymentRefunds, payments, trips, users } from '../../infrastructure/database/schema.js'
@@ -80,9 +81,20 @@ export class PaymentsService implements OnModuleInit {
 
   private async onTripCompleted({ payload }: OutboxEvent<{ tripId: string }>): Promise<void> {
     const trip = await this.findTrip(payload.tripId)
-    if (trip.paymentMethod !== 'cash') return
+    // Promo and credit paid for all of it: nothing to collect.
+    if (amountDue(trip) === 0)
+      return this.settleQuietly(trip, 'credit', 'Covered by promo and credit')
+    if (trip.paymentMethod === 'cash')
+      return this.settleQuietly(trip, 'cash', 'Cash collected by driver')
+  }
+
+  private async settleQuietly(
+    trip: TripRow,
+    method: 'cash' | 'credit',
+    memo: string,
+  ): Promise<void> {
     try {
-      await this.recordCash(trip, 'Cash collected by driver')
+      await this.recordSettlement(trip, method, memo)
     } catch (error) {
       // Delivered twice: the first delivery already recorded it.
       if (error instanceof ConflictException) return
@@ -95,12 +107,21 @@ export class PaymentsService implements OnModuleInit {
     const trip = await this.findTrip(tripId)
     if (trip.driverId !== driver.id) throw new NotFoundException('Trip not found')
     if (trip.status !== 'completed') throw new ConflictException('The trip is not completed yet')
-    await this.recordCash(trip, 'Cash received instead of online payment')
+    await this.recordSettlement(trip, 'cash', 'Cash received instead of online payment')
   }
 
-  private async recordCash(trip: typeof trips.$inferSelect, memo: string): Promise<void> {
+  /**
+   * Records how a finished ride was settled: cash the driver collected (fare − discount −
+   * credit), or `credit` when promo and credit covered everything.
+   */
+  private async recordSettlement(
+    trip: TripRow,
+    method: 'cash' | 'credit',
+    memo: string,
+  ): Promise<void> {
     if (!trip.driverId) return
     const driverId = trip.driverId
+    const due = amountDue(trip)
     try {
       await this.db.transaction(async (tx) => {
         const [payment] = await tx
@@ -108,9 +129,10 @@ export class PaymentsService implements OnModuleInit {
           .values({
             tripId: trip.id,
             payerId: trip.riderId,
-            method: 'cash',
-            provider: 'cash',
-            amountPoisha: trip.quotedFarePoisha,
+            method,
+            provider: method === 'cash' ? 'cash' : 'internal',
+            // For `credit`, the value promo and credit put in, so the row is never zero.
+            amountPoisha: method === 'cash' ? due : trip.discountPoisha + trip.creditPoisha,
             status: 'captured',
           })
           .returning({ id: payments.id })
@@ -125,6 +147,9 @@ export class PaymentsService implements OnModuleInit {
           payment.id,
           tripPaymentPostings({
             farePoisha: trip.quotedFarePoisha,
+            discountPoisha: trip.discountPoisha,
+            creditPoisha: trip.creditPoisha,
+            riderId: trip.riderId,
             commissionBps: this.commissionBps,
             driverId,
             online: false,
@@ -152,6 +177,8 @@ export class PaymentsService implements OnModuleInit {
     if (trip.status !== 'completed')
       throw new ConflictException('You can pay once the trip is completed')
     if (await this.settledPayment(tripId)) throw new ConflictException('This trip is already paid')
+    const due = amountDue(trip)
+    if (due === 0) throw new ConflictException('Promo and credit already paid for this trip')
 
     const [payer] = await this.db
       .select({ phone: users.phone })
@@ -170,7 +197,7 @@ export class PaymentsService implements OnModuleInit {
         payerId: rider.id,
         method,
         provider: provider.name,
-        amountPoisha: trip.quotedFarePoisha,
+        amountPoisha: due,
         status: 'pending',
       })
     })
@@ -178,7 +205,7 @@ export class PaymentsService implements OnModuleInit {
     try {
       const checkout = await provider.createCheckout({
         paymentId,
-        amountPoisha: trip.quotedFarePoisha,
+        amountPoisha: due,
         payerPhone: payer?.phone ?? '',
       })
       await this.db
@@ -299,7 +326,10 @@ export class PaymentsService implements OnModuleInit {
         tx,
         payment.id,
         tripPaymentPostings({
-          farePoisha: payment.amountPoisha,
+          farePoisha: trip.quotedFarePoisha,
+          discountPoisha: trip.discountPoisha,
+          creditPoisha: trip.creditPoisha,
+          riderId: trip.riderId,
           commissionBps: this.commissionBps,
           driverId: trip.driverId,
           online: true,
@@ -336,6 +366,11 @@ export class PaymentsService implements OnModuleInit {
       if (!row) throw new NotFoundException('Payment not found')
       if (row.provider === 'cash') {
         throw new UnprocessableEntityException('Cash payments are refunded in person, not here')
+      }
+      if (row.provider === 'internal') {
+        throw new UnprocessableEntityException(
+          'This ride was paid by promo and credit; give credit instead',
+        )
       }
       if (!['captured', 'partially_refunded'].includes(row.status)) {
         throw new ConflictException(`A ${row.status} payment can't be refunded`)
@@ -405,7 +440,8 @@ export class PaymentsService implements OnModuleInit {
         refundId,
         refundPostings({
           refundPoisha: input.amountPoisha,
-          farePoisha: row.amountPoisha,
+          // The driver's share and commission were set from the full fare.
+          farePoisha: trip.quotedFarePoisha,
           commissionBps: this.commissionBps,
           driverId: trip.driverId,
         }),
@@ -471,10 +507,9 @@ export class PaymentsService implements OnModuleInit {
   }
 }
 
-function isUniqueViolation(error: unknown, constraint: string): boolean {
-  const pg = ((error as { cause?: unknown }).cause ?? error) as {
-    code?: string
-    constraint?: string
-  }
-  return pg.code === '23505' && pg.constraint === constraint
+type TripRow = typeof trips.$inferSelect
+
+/** What the rider still pays after promo and credit. */
+function amountDue(trip: TripRow): number {
+  return trip.quotedFarePoisha - trip.discountPoisha - trip.creditPoisha
 }

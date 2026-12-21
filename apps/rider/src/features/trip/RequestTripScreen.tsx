@@ -9,6 +9,7 @@ import MapView, { Marker } from 'react-native-maps'
 import { placesApi, tripApi } from '../../shared/api'
 import { DestinationSearch } from '../places/DestinationSearch'
 import { useCurrentLocation } from './useCurrentLocation'
+import { FarePreview, promoWorks, useFareQuote } from './FarePreview'
 import { PaymentPicker } from './PaymentPicker'
 import { VehiclePicker } from './VehiclePicker'
 
@@ -31,13 +32,15 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
   const [destination, setDestination] = useState<Place>()
   const [vehicleType, setVehicleType] = useState<VehicleType>('bike')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
+  const [promoCode, setPromoCode] = useState<string>()
+  const [useCredit, setUseCredit] = useState(true)
 
   // One key per booking: tapping "Request" again after a network timeout re-sends the
   // same key, so the server can't create a second ride. A new choice gets a new key.
   const bookingKey = useRef(newIdempotencyKey())
   useEffect(() => {
     bookingKey.current = newIdempotencyKey()
-  }, [destination, vehicleType, paymentMethod])
+  }, [destination, vehicleType, paymentMethod, promoCode, useCredit])
   const request = useMutation({
     mutationFn: (input: RequestTripInput) => tripApi.request(input, bookingKey.current),
     onSuccess: (trip) => {
@@ -49,6 +52,15 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
     mutationFn: (label: 'home' | 'work') => placesApi.save({ label, place: destination as Place }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['saved-places'] }),
   })
+
+  const quote = useFareQuote(
+    location.status === 'ready'
+      ? { ...location.coords, address: t('trip.currentLocation') }
+      : undefined,
+    destination,
+    vehicleType,
+    promoCode,
+  )
 
   if (location.status === 'loading') {
     return <ActivityIndicator style={styles.center} color={colors.brand} size="large" />
@@ -71,6 +83,9 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
       dropoff: destination,
       vehicleType,
       paymentMethod,
+      useCredit,
+      // A code that doesn't apply is shown as such and left out of the booking.
+      ...(promoCode && promoWorks(quote.data) && { promoCode }),
     })
   }
 
@@ -102,6 +117,9 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
           <Text style={styles.link} onPress={() => router.push('/contacts')}>
             {t('contacts.title')}
           </Text>
+          <Text style={styles.link} onPress={() => router.push('/wallet')}>
+            {t('wallet.title')}
+          </Text>
           <Text style={styles.link} onPress={() => router.push('/support')}>
             {t('help.title')}
           </Text>
@@ -122,6 +140,15 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
 
         <VehiclePicker value={vehicleType} onChange={setVehicleType} />
         <PaymentPicker value={paymentMethod} onChange={setPaymentMethod} />
+        {destination && (
+          <FarePreview
+            quote={quote.data}
+            promoCode={promoCode}
+            onPromoCode={setPromoCode}
+            useCredit={useCredit}
+            onUseCredit={setUseCredit}
+          />
+        )}
         {request.error && (
           <Text style={styles.error}>
             {request.error instanceof ApiError ? request.error.message : t('error.generic')}

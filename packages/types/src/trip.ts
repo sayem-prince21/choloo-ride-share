@@ -5,6 +5,7 @@ import { PlaceSchema } from './location.js'
 import type { Place } from './location.js'
 import type { Poisha } from './money.js'
 import { VehicleTypeSchema } from './user.js'
+import { PromoCodeSchema } from './wallet.js'
 import type { VehicleType } from './user.js'
 
 /**
@@ -27,6 +28,9 @@ export const RequestTripSchema = z.object({
   vehicleType: VehicleTypeSchema,
   /** How the rider will pay. Cash if not given (older app versions). */
   paymentMethod: z.enum(PAYMENT_METHODS).default('cash'),
+  promoCode: PromoCodeSchema.optional(),
+  /** Use the rider's credit for this ride (applied when the ride ends). */
+  useCredit: z.boolean().default(true),
 })
 export type RequestTripInput = z.infer<typeof RequestTripSchema>
 
@@ -89,6 +93,13 @@ export interface Trip {
   fare: FareBreakdown
   /** How the rider pays. */
   paymentMethod: PaymentMethod
+  /** Promo used for this ride, and what it took off (paid by Choloo, not the driver). */
+  promoCode: string | null
+  discountPoisha: Poisha
+  /** Rider credit used; set when the ride ends. */
+  creditPoisha: Poisha
+  /** What the rider still pays by `paymentMethod`: fare − discount − credit. */
+  amountDuePoisha: Poisha
   /** The trip's payment, once one exists (cash is recorded when the trip completes). */
   payment: TripPayment | null
   /** Null until a driver accepts. */

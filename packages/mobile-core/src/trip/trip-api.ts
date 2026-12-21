@@ -1,5 +1,8 @@
 import type {
   AddTrustedContactInput,
+  QuoteTripInput,
+  TripQuote,
+  Wallet,
   CreateTicketInput,
   Ticket,
   DriverStats,
@@ -33,7 +36,12 @@ export function createTripApi(http: Http) {
      */
     request: (input: RequestTripInput, idempotencyKey: string) =>
       post<Trip>('/trips', input, { 'Idempotency-Key': idempotencyKey }),
+    /** Fare before booking, with a promo code's discount and the rider's credit. */
+    quote: (input: QuoteTripInput) => post<TripQuote>('/trips/quote', input),
     get: (id: string) => http<Trip>(`/trips/${id}`),
+    // Rider credit and referrals
+    wallet: () => http<Wallet>('/me/wallet'),
+    applyReferral: (code: string) => post<void>('/me/referral', { code }),
     active: () => http<Trip | null>('/trips/active'),
     mine: (query: Partial<MyTripsQuery> = {}) => {
       const params = new URLSearchParams()

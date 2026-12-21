@@ -11,17 +11,20 @@ import {
 } from '@nestjs/common'
 import {
   MyTripsQuerySchema,
+  QuoteTripSchema,
   RateTripSchema,
   RequestTripSchema,
   StartTripSchema,
 } from '@choloo/types'
 import type {
   MyTripsQuery,
+  QuoteTripInput,
   RateTripInput,
   RequestTripInput,
   StartTripInput,
   Trip,
   TripOffer,
+  TripQuote,
 } from '@choloo/types'
 import { Idempotent } from '../../common/idempotency/idempotency.interceptor.js'
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js'
@@ -32,6 +35,17 @@ import { TripsService } from './trips.service.js'
 @Controller('trips')
 export class TripsController {
   constructor(private readonly trips: TripsService) {}
+
+  /** The fare before booking, a promo code's discount, and the rider's credit. */
+  @Post('quote')
+  @Auth('rider')
+  @HttpCode(HttpStatus.OK)
+  quote(
+    @CurrentUser() rider: AuthUser,
+    @Body(new ZodValidationPipe(QuoteTripSchema)) input: QuoteTripInput,
+  ): Promise<TripQuote> {
+    return this.trips.quote(rider, input)
+  }
 
   @Post()
   @Auth('rider')

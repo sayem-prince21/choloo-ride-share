@@ -74,6 +74,8 @@ export const users = pgTable(
     role: userRole('role').notNull().default('rider'),
     /** Only admins have one, and every admin must. */
     adminRole: adminRole('admin_role'),
+    /** The rider's own code to invite friends; made the first time they open their wallet. */
+    referralCode: varchar('referral_code', { length: 10 }).unique(),
     createdAt: createdAt(),
   },
   (table) => [
@@ -179,6 +181,12 @@ export const trips = pgTable(
     dropoffPoint: point('dropoff_point').notNull(),
     quotedFarePoisha: integer('quoted_fare_poisha').notNull(),
     paymentMethod: paymentMethod('payment_method').notNull().default('cash'),
+    /** Promo reserved at booking and the discount it gives (platform-paid). */
+    promoId: uuid('promo_id'),
+    discountPoisha: integer('discount_poisha').notNull().default(0),
+    /** Use the rider's credit when the ride ends; how much was used. */
+    useCredit: boolean('use_credit').notNull().default(true),
+    creditPoisha: integer('credit_poisha').notNull().default(0),
     /**
      * 4 digits the rider tells the driver at pickup; the driver can start the trip only
      * with it. Only ever sent to the rider.
@@ -193,6 +201,11 @@ export const trips = pgTable(
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
   },
   (table) => [
+    // Promo and credit together can never pay more than the fare.
+    check(
+      'trips_discount_credit_within_fare',
+      sql`${table.discountPoisha} >= 0 AND ${table.creditPoisha} >= 0 AND ${table.discountPoisha} + ${table.creditPoisha} <= ${table.quotedFarePoisha}`,
+    ),
     // Ride history pages: one person's trips, newest first.
     index('trips_rider_requested_idx').on(table.riderId, table.requestedAt.desc()),
     index('trips_driver_requested_idx').on(table.driverId, table.requestedAt.desc()),
@@ -433,6 +446,100 @@ export const ticketMessages = pgTable(
     createdAt: createdAt(),
   },
   (table) => [index('ticket_messages_ticket_idx').on(table.ticketId, table.createdAt)],
+)
+
+export const promoDiscountType = pgEnum('promo_discount_type', ['percent', 'flat'])
+export const redemptionStatus = pgEnum('promo_redemption_status', [
+  'reserved',
+  'redeemed',
+  'released',
+])
+export const referralStatus = pgEnum('referral_status', ['pending', 'rewarded'])
+
+export const promos = pgTable(
+  'promos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    code: varchar('code', { length: 20 }).notNull().unique(),
+    description: text('description').notNull(),
+    discountType: promoDiscountType('discount_type').notNull(),
+    percentBps: integer('percent_bps'),
+    /** Flat: poisha off. Percent: the cap. */
+    amountPoisha: integer('amount_poisha').notNull(),
+    minFarePoisha: integer('min_fare_poisha').notNull().default(0),
+    vehicleTypes: vehicleType('vehicle_types')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+    endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+    maxRedemptions: integer('max_redemptions'),
+    perRiderLimit: integer('per_rider_limit').notNull().default(1),
+    firstRideOnly: boolean('first_ride_only').notNull().default(false),
+    active: boolean('active').notNull().default(true),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    check('promos_amount_positive', sql`${table.amountPoisha} > 0`),
+    check(
+      'promos_percent_valid',
+      sql`(${table.discountType} = 'flat') OR (${table.percentBps} BETWEEN 1 AND 10000)`,
+    ),
+  ],
+)
+
+/** A promo held by a booked ride (reserved), used by a finished one (redeemed), or given back. */
+export const promoRedemptions = pgTable(
+  'promo_redemptions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    promoId: uuid('promo_id')
+      .notNull()
+      .references(() => promos.id),
+    riderId: uuid('rider_id')
+      .notNull()
+      .references(() => users.id),
+    tripId: uuid('trip_id')
+      .notNull()
+      .unique()
+      .references(() => trips.id),
+    discountPoisha: integer('discount_poisha').notNull(),
+    status: redemptionStatus('status').notNull().default('reserved'),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('promo_redemptions_promo_idx').on(table.promoId, table.status),
+    index('promo_redemptions_rider_idx').on(table.riderId, table.promoId),
+  ],
+)
+
+/** A new rider joined with a friend's code; both get credit after the new rider's first ride. */
+export const referrals = pgTable(
+  'referrals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    referrerId: uuid('referrer_id')
+      .notNull()
+      .references(() => users.id),
+    /** Each rider can be referred once. */
+    refereeId: uuid('referee_id')
+      .notNull()
+      .unique()
+      .references(() => users.id),
+    status: referralStatus('status').notNull().default('pending'),
+    /** False when the referrer hit their monthly limit (the new rider still gets theirs). */
+    referrerRewarded: boolean('referrer_rewarded').notNull().default(false),
+    rewardedAt: timestamp('rewarded_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('referrals_referrer_idx').on(table.referrerId, table.rewardedAt),
+    check('referrals_not_self', sql`${table.referrerId} <> ${table.refereeId}`),
+  ],
 )
 
 /** One row per phone that should receive push notifications for a user. */

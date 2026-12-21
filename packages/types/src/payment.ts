@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
-export const PAYMENT_METHODS = ['cash', 'bkash', 'nagad', 'card'] as const
+/** `credit` is internal: promo and rider credit covered the whole fare. Riders can't pick it. */
+export const PAYMENT_METHODS = ['cash', 'bkash', 'nagad', 'card', 'credit'] as const
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 
 export const PAYMENT_STATUSES = [
@@ -34,6 +35,8 @@ export const LEDGER_ACCOUNTS = [
   'provider_clearing',
   /** Promotions, referral bonuses and incentives the platform pays for. */
   'platform_promotions',
+  /** Ride credit a rider holds (promo, referral, goodwill). Spendable on rides only (owner: rider). */
+  'rider_credit',
 ] as const
 export type LedgerAccount = (typeof LEDGER_ACCOUNTS)[number]
 

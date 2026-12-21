@@ -24,3 +24,9 @@ const dateTime = new Intl.DateTimeFormat('en-GB', {
 export function formatDateTime(iso: string): string {
   return dateTime.format(new Date(iso))
 }
+
+/** Taka typed by a person ("120", "120.5") → whole poisha, without floating point. Null if not a number. */
+export function parseTaka(text: string): number | null {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.trim())
+  return match ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0')) : null
+}

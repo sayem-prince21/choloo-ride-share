@@ -20,7 +20,10 @@ export function DriverPayment({ trip }: { trip: Trip }) {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const key = useRef(newIdempotencyKey())
-  const amount = formatTaka(trip.fare.total, i18n.language as Language)
+  const language = i18n.language as Language
+  // What the rider hands over; promo and credit are paid by Choloo, not the driver.
+  const amount = formatTaka(trip.amountDuePoisha, language)
+  const platformPays = trip.discountPoisha + trip.creditPoisha
   const paid =
     trip.payment && ['captured', 'partially_refunded', 'refunded'].includes(trip.payment.status)
 
@@ -32,11 +35,29 @@ export function DriverPayment({ trip }: { trip: Trip }) {
     },
   })
 
+  const subsidy =
+    platformPays > 0 ? (
+      <Text style={styles.note}>
+        {t('driverPay.platformPays', { amount: formatTaka(platformPays, language) })}
+      </Text>
+    ) : null
+
   if (trip.status !== 'completed') {
-    return <Text style={styles.note}>{t(`driverPay.method.${trip.paymentMethod}`)}</Text>
+    return (
+      <View style={styles.box}>
+        <Text style={styles.note}>{t(`driverPay.method.${trip.paymentMethod}`)}</Text>
+        {subsidy}
+      </View>
+    )
   }
+  if (trip.amountDuePoisha === 0) return <Text style={styles.big}>{t('driverPay.covered')}</Text>
   if (trip.paymentMethod === 'cash' || trip.payment?.method === 'cash') {
-    return <Text style={styles.big}>{t('driverPay.collectCash', { amount })}</Text>
+    return (
+      <View style={styles.box}>
+        <Text style={styles.big}>{t('driverPay.collectCash', { amount })}</Text>
+        {subsidy}
+      </View>
+    )
   }
   if (paid) return <Text style={styles.big}>{t('driverPay.paidOnline', { amount })}</Text>
   return (

@@ -50,6 +50,10 @@ const EnvSchema = z
     DISPATCH_OFFER_SECONDS: z.coerce.number().int().min(3).max(60).default(15),
     /** Platform commission in basis points (2000 = 20%). A placeholder until pricing is decided. */
     PLATFORM_COMMISSION_BPS: z.coerce.number().int().min(0).max(10_000).default(2000),
+    /** Credit both riders get when a referred friend finishes their first ride (5000 = ৳50). */
+    REFERRAL_REWARD_POISHA: z.coerce.number().int().min(0).max(100_000).default(5000),
+    /** Most referral rewards one rider can earn per calendar month (stops farming). */
+    REFERRAL_MONTHLY_CAP: z.coerce.number().int().min(0).max(1000).default(20),
     /** This API's public address; payment providers call back to it. */
     PUBLIC_API_URL: z.url().default('http://localhost:3000/api/v1'),
     /** Where the payment result page sends the rider (the rider app's link). */

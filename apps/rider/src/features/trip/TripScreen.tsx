@@ -101,6 +101,25 @@ export function TripScreen({ trip, onDismiss }: TripScreenProps) {
           {showFare ? '▲' : '▼'}
         </Text>
         {showFare && <FareBreakdownView fare={trip.fare} />}
+        {trip.discountPoisha + trip.creditPoisha > 0 && (
+          <Text style={styles.route}>
+            {[
+              trip.discountPoisha > 0 &&
+                t('trip.discountLine', {
+                  amount: formatTaka(trip.discountPoisha, i18n.language as Language),
+                }),
+              trip.creditPoisha > 0 &&
+                t('trip.creditLine', {
+                  amount: formatTaka(trip.creditPoisha, i18n.language as Language),
+                }),
+              t('trip.dueLine', {
+                amount: formatTaka(trip.amountDuePoisha, i18n.language as Language),
+              }),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </Text>
+        )}
         <PaymentStatus trip={trip} />
 
         {CANCELLABLE.includes(trip.status) && (

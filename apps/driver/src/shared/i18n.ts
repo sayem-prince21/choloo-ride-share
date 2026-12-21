@@ -95,6 +95,8 @@ export const driverStrings = {
     'driverPay.paidOnline': '{{amount}} অনলাইনে পরিশোধ হয়েছে',
     'driverPay.waitingOnline': 'যাত্রী অনলাইনে পরিশোধ করছেন…',
     'driverPay.gotCash': 'আমি {{amount}} ক্যাশ পেয়েছি',
+    'driverPay.covered': 'যাত্রীর পুরো ভাড়া প্রোমো ও ক্রেডিটে দেওয়া হয়েছে। ক্যাশ নেবেন না।',
+    'driverPay.platformPays': '{{amount}} চলো দেবে (প্রোমো/ক্রেডিট)। আপনার আয় একই থাকবে।',
   },
   en: {
     'signIn.title': 'Choloo Driver',
@@ -191,5 +193,7 @@ export const driverStrings = {
     'driverPay.paidOnline': '{{amount}} paid online',
     'driverPay.waitingOnline': 'The rider is paying online…',
     'driverPay.gotCash': 'I received {{amount}} in cash',
+    'driverPay.covered': "Promo and credit paid the whole fare. Don't take cash.",
+    'driverPay.platformPays': 'Choloo pays {{amount}} (promo/credit). Your earnings stay the same.',
   },
 }

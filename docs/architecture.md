@@ -139,6 +139,38 @@ modules/trips/
 - In the apps: Help screen, "Report a problem with this ride" in ride history, and a thread
   view.
 
+## Promos, referrals and rider credit
+
+- **Money rule:** the driver's earnings and our commission always come from the **full fare
+  F**. A promo discount D is paid by the platform (`platform_promotions`). Rider credit C is
+  a liability (`rider_credit`) that only pays for rides: it can't be topped up, withdrawn or
+  sent to anyone, so it is not e-money (holding riders' real money would need a Bangladesh
+  Bank licence). The rider pays **P = F − D − C**. A database check stops D + C from ever
+  exceeding F.
+- **Promo codes** (`/admin/promos`, super admin): percent (with a cap) or flat; minimum
+  fare, vehicle types, a time window, total and per-rider limits, and first-ride-only.
+  `POST /trips/quote` shows the fare and the discount, or why the code doesn't apply.
+  Booking **holds** the promo inside the booking transaction, with the promo row locked so
+  the last use can't go to two riders. Cancelling releases it; completing redeems it.
+  Turning a promo off stops new bookings only.
+- **Credit** is applied when the ride ends, in the same transaction as the status change,
+  with the rider's row locked, so the driver sees the right cash amount at once and the
+  same credit can't pay for two rides. The balance is not stored anywhere: it is the sum of
+  the rider's `rider_credit` ledger lines. If promo and credit cover the whole fare, the
+  ride is settled as a `credit` payment and the driver collects nothing. Online payments ask
+  only for P.
+- **Referrals** (`GET /me/wallet`, `POST /me/referral`): every rider has a 7-character code
+  (no 0/O/1/I). A new rider can enter a friend's code within 14 days of signing up and
+  before their first ride. When that first ride ends, both get `REFERRAL_REWARD_POISHA`
+  (৳50). The referrer gets it at most `REFERRAL_MONTHLY_CAP` times a month.
+- **Goodwill credit** (`POST /admin/credit`, super admin, Idempotency-Key): written to the
+  audit log.
+- Ledger shapes (all balanced; the database checks every transaction):
+  grant = debit `platform_promotions` / credit `rider_credit`; use at the end of a ride =
+  debit `rider_credit` / credit `rider_fares`; settlement = debit cash or provider P,
+  `rider_fares` C, `platform_promotions` D / credit `driver_earnings` F − commission,
+  `platform_commission` commission.
+
 ## Realtime and push
 
 - **Sockets.** `RealtimeService` runs Socket.IO on the API's HTTP server at path `/realtime`.

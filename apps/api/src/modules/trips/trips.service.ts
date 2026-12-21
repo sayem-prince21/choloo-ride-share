@@ -14,6 +14,8 @@ import {
 import { REALTIME_EVENTS } from '@choloo/types'
 import type {
   ListTripsQuery,
+  QuoteTripInput,
+  TripQuote,
   MyTripsQuery,
   RateTripInput,
   RequestTripInput,
@@ -26,9 +28,16 @@ import { and, desc, eq, inArray, lt } from 'drizzle-orm'
 import { haversineMeters } from '../../common/geo/haversine.js'
 import { REDIS } from '../../infrastructure/redis/redis.module.js'
 import { Redis } from 'ioredis'
+import { isUniqueViolation } from '../../common/database/errors.js'
 import { DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
-import { payments, ratings, tripEvents, trips } from '../../infrastructure/database/schema.js'
+import {
+  payments,
+  promos,
+  ratings,
+  tripEvents,
+  trips,
+} from '../../infrastructure/database/schema.js'
 import type { AuthUser } from '../auth/auth.types.js'
 import { ConfigService } from '@nestjs/config'
 import type { Env } from '../../config/env.js'
@@ -38,6 +47,8 @@ import { AuditService } from '../audit/audit.service.js'
 import { DispatchService, OFFER_CHECK } from '../dispatch/dispatch.service.js'
 import { REDISPATCH_FOR_MS } from '../dispatch/domain/offer-terms.js'
 import { LocationService } from '../location/location.service.js'
+import { PromoService } from '../wallet/promo.service.js'
+import { WalletService } from '../wallet/wallet.service.js'
 import { PushService } from '../notifications/push.service.js'
 import { tripStatusText } from '../notifications/trip-messages.js'
 import { RealtimeService } from '../realtime/realtime.service.js'
@@ -77,6 +88,8 @@ export class TripsService implements OnModuleInit {
     private readonly outbox: OutboxService,
     private readonly config: ConfigService<Env, true>,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly wallet: WalletService,
+    private readonly promos: PromoService,
   ) {}
 
   onModuleInit(): void {
@@ -115,10 +128,17 @@ export class TripsService implements OnModuleInit {
             quotedFarePoisha: fare.total,
             fareBreakdown: fare,
             paymentMethod: input.paymentMethod,
+            useCredit: input.useCredit,
             distanceMeters,
           })
           .returning()
         if (!created) throw new Error('Insert returned no trip')
+        if (input.promoCode) {
+          // Refuses (422) and rolls the booking back if the code can't be used.
+          const held = await this.promos.reserve(tx, riderId, created, input.promoCode)
+          created.promoId = held.promoId
+          created.discountPoisha = held.discountPoisha
+        }
         await tx
           .insert(tripEvents)
           .values({ tripId: created.id, toStatus: 'requested', actorId: riderId })
@@ -309,7 +329,23 @@ export class TripsService implements OnModuleInit {
   async complete(tripId: string, driver: AuthUser): Promise<Trip> {
     const row = await this.findRow(tripId)
     this.assertAssignedDriver(row, driver)
-    return this.moveTo(row, 'completed', driver.id)
+    // Promo, rider credit and referral rewards settle in the same transaction.
+    return this.moveTo(row, 'completed', driver.id, {}, (tx) =>
+      this.wallet.settleAtCompletion(tx, row),
+    )
+  }
+
+  /** The fare before booking, with what a promo code would take off and the rider's credit. */
+  async quote(rider: AuthUser, input: QuoteTripInput): Promise<TripQuote> {
+    const distanceMeters = Math.round(haversineMeters(input.pickup, input.dropoff))
+    const fare = this.pricing.quote(input.vehicleType, distanceMeters)
+    const [promo, creditBalancePoisha] = await Promise.all([
+      input.promoCode
+        ? this.promos.check(rider.id, input.promoCode, fare.total, input.vehicleType)
+        : Promise.resolve(null),
+      this.wallet.balance(rider.id),
+    ])
+    return { fare, promo, creditBalancePoisha }
   }
 
   async cancel(tripId: string, user: AuthUser): Promise<Trip> {
@@ -374,7 +410,11 @@ export class TripsService implements OnModuleInit {
         actorId,
       }
       await this.outbox.add(tx, TOPICS.statusChanged, row.id, event)
-      if (to === 'cancelled') await this.dispatch.withdrawOpenOffers(tx, row.id)
+      if (to === 'cancelled') {
+        await this.dispatch.withdrawOpenOffers(tx, row.id)
+        // The rider gets the promo use back.
+        await this.promos.release(tx, row.id)
+      }
       // Payments reacts to this (cash is recorded as paid).
       if (to === 'completed')
         await this.outbox.add(tx, 'trip.completed', row.id, { tripId: row.id })
@@ -481,7 +521,8 @@ export class TripsService implements OnModuleInit {
     const completedIds = rows.filter((row) => row.status === 'completed').map((row) => row.id)
 
     const tripIds = rows.map((row) => row.id)
-    const [drivers, given, latestPayments] = await Promise.all([
+    const promoIds = [...new Set(rows.flatMap((row) => (row.promoId ? [row.promoId] : [])))]
+    const [drivers, given, latestPayments, promoCodes] = await Promise.all([
       this.users.findDriverSummaries(driverIds),
       completedIds.length
         ? this.db
@@ -502,7 +543,14 @@ export class TripsService implements OnModuleInit {
         .from(payments)
         .where(inArray(payments.tripId, tripIds))
         .orderBy(payments.tripId, desc(payments.createdAt)),
+      promoIds.length
+        ? this.db
+            .select({ id: promos.id, code: promos.code })
+            .from(promos)
+            .where(inArray(promos.id, promoIds))
+        : [],
     ])
+    const codeByPromo = new Map(promoCodes.map((promo) => [promo.id, promo.code]))
     const paymentByTrip = new Map(latestPayments.map(({ tripId, ...payment }) => [tripId, payment]))
     const scoreByTrip = new Map(given.map((rating) => [rating.tripId, rating.score]))
     return rows.map((row) =>
@@ -510,6 +558,7 @@ export class TripsService implements OnModuleInit {
         driver: row.driverId ? (drivers.get(row.driverId) ?? null) : null,
         riderRating: scoreByTrip.get(row.id) ?? null,
         payment: paymentByTrip.get(row.id) ?? null,
+        promoCode: row.promoId ? (codeByPromo.get(row.promoId) ?? null) : null,
       }),
     )
   }
@@ -550,10 +599,4 @@ interface TripStatusChangedEvent {
   from: TripStatus
   to: TripStatus
   actorId: string
-}
-
-function isUniqueViolation(error: unknown, constraint: string): boolean {
-  const cause = (error as { cause?: { code?: string; constraint?: string } }).cause ?? error
-  const pg = cause as { code?: string; constraint?: string }
-  return pg.code === '23505' && pg.constraint === constraint
 }

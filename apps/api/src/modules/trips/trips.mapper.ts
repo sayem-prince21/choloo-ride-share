@@ -7,6 +7,7 @@ export interface TripExtras {
   driver?: DriverSummary | null
   riderRating?: number | null
   payment?: TripPayment | null
+  promoCode?: string | null
 }
 
 /** Database row → API shape. PostGIS points are {x: longitude, y: latitude}. */
@@ -21,6 +22,10 @@ export function toTrip(row: TripRow, extras: TripExtras = {}): Trip {
     dropoff: { address: row.dropoffAddress, lat: row.dropoffPoint.y, lng: row.dropoffPoint.x },
     quotedFare: row.quotedFarePoisha,
     paymentMethod: row.paymentMethod,
+    promoCode: extras.promoCode ?? null,
+    discountPoisha: row.discountPoisha,
+    creditPoisha: row.creditPoisha,
+    amountDuePoisha: row.quotedFarePoisha - row.discountPoisha - row.creditPoisha,
     fare: row.fareBreakdown ?? totalOnly(row.quotedFarePoisha),
     driver: extras.driver ?? null,
     riderRating: extras.riderRating ?? null,

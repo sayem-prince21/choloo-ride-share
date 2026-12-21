@@ -5,6 +5,7 @@ import { AuditPage } from '../features/audit/AuditPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { RequireAdmin } from '../features/auth/RequireAdmin'
 import { RequirePermission } from '../features/auth/RequirePermission'
+import { PromosPage } from '../features/promos/PromosPage'
 import { SosPage } from '../features/safety/SosPage'
 import { TeamPage } from '../features/team/TeamPage'
 import { TicketDetailPage } from '../features/tickets/TicketDetailPage'
@@ -68,6 +69,14 @@ export const router = createBrowserRouter([
         element: (
           <RequirePermission permission="tickets.handle">
             <TicketDetailPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'promos',
+        element: (
+          <RequirePermission permission="promos.manage">
+            <PromosPage />
           </RequirePermission>
         ),
       },

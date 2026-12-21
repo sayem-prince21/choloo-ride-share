@@ -3,7 +3,7 @@ import type { Trip, TripMessage, TripStatus, VehicleType } from '@choloo/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { formatDateTime, formatKm, formatTaka } from '../../shared/lib/format'
+import { formatDateTime, formatKm, formatTaka, parseTaka } from '../../shared/lib/format'
 import { useCan } from '../auth/useAdmin'
 import { cancelTrip, listTrips, refundPayment, tripMessages } from './api'
 import { TripStatusBadge } from './TripStatusBadge'
@@ -313,11 +313,7 @@ function PaymentCell({ trip }: { trip: Trip }) {
           className="flex min-w-64 flex-col gap-1"
           onSubmit={(event) => {
             event.preventDefault()
-            // Taka typed by a person → whole poisha, without floating point.
-            const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(taka.trim())
-            const amountPoisha = match
-              ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
-              : 0
+            const amountPoisha = parseTaka(taka) ?? 0
             if (amountPoisha <= 0 || amountPoisha > left) {
               setError(`Enter an amount up to ${formatTaka(left)}`)
               return
