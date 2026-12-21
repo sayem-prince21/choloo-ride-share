@@ -7,6 +7,13 @@ import {
   ADMIN_ROLES,
   AUDIT_ACTIONS,
   DRIVER_STATUSES,
+  KYC_DOCUMENT_STATUSES,
+  KYC_DOCUMENT_TYPES,
+  KYC_STATUSES,
+  LEDGER_ACCOUNTS,
+  LEDGER_DIRECTIONS,
+  PAYMENT_METHODS,
+  PAYMENT_STATUSES,
   SAVED_PLACE_LABELS,
   TRIP_STATUSES,
   USER_ROLES,
@@ -14,13 +21,18 @@ import {
 } from '@choloo/types'
 import { sql } from 'drizzle-orm'
 import {
+  bigint,
+  bigserial,
+  boolean,
   check,
+  date,
   geometry,
   index,
   integer,
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -35,6 +47,13 @@ export const auditAction = pgEnum('audit_action', AUDIT_ACTIONS)
 export const vehicleType = pgEnum('vehicle_type', VEHICLE_TYPES)
 export const driverStatus = pgEnum('driver_status', DRIVER_STATUSES)
 export const tripStatus = pgEnum('trip_status', TRIP_STATUSES)
+export const kycStatus = pgEnum('kyc_status', KYC_STATUSES)
+export const kycDocumentType = pgEnum('kyc_document_type', KYC_DOCUMENT_TYPES)
+export const kycDocumentStatus = pgEnum('kyc_document_status', KYC_DOCUMENT_STATUSES)
+export const paymentMethod = pgEnum('payment_method', PAYMENT_METHODS)
+export const paymentStatus = pgEnum('payment_status', PAYMENT_STATUSES)
+export const ledgerAccount = pgEnum('ledger_account', LEDGER_ACCOUNTS)
+export const ledgerDirection = pgEnum('ledger_direction', LEDGER_DIRECTIONS)
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 
@@ -60,22 +79,83 @@ export const users = pgTable(
   ],
 )
 
+/**
+ * The driver profile: one row per user with role `driver`. Their vehicles are in
+ * `vehicles`, their documents in `kyc_documents`.
+ */
 export const drivers = pgTable('drivers', {
   userId: uuid('user_id')
     .primaryKey()
     .references(() => users.id, { onDelete: 'cascade' }),
-  vehicleType: vehicleType('vehicle_type').notNull(),
-  plateNumber: text('plate_number').notNull(),
-  vehicleModel: text('vehicle_model'),
-  vehicleColor: text('vehicle_color'),
   photoUrl: text('photo_url'),
-  licenseNumber: text('license_number').notNull(),
+  /** Filled in during verification. */
+  licenseNumber: text('license_number'),
   /** BRTA ride-sharing enlistment certificate number. */
   brtaCertificateNumber: text('brta_certificate_number'),
   status: driverStatus('status').notNull().default('offline'),
-  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  /** Only `approved` drivers may go online (see packages/types/src/kyc.ts). */
+  kycStatus: kycStatus('kyc_status').notNull().default('incomplete'),
+  /** Shown to the driver when rejected or suspended. */
+  kycStatusReason: text('kyc_status_reason'),
+  kycReviewedBy: uuid('kyc_reviewed_by').references(() => users.id),
+  kycReviewedAt: timestamp('kyc_reviewed_at', { withTimezone: true }),
   createdAt: createdAt(),
 })
+
+/** A driver's bike, car or CNG. A driver drives one active vehicle at a time. */
+export const vehicles = pgTable(
+  'vehicles',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    driverId: uuid('driver_id')
+      .notNull()
+      .references(() => drivers.userId, { onDelete: 'cascade' }),
+    type: vehicleType('type').notNull(),
+    plateNumber: text('plate_number').notNull(),
+    model: text('model'),
+    color: text('color'),
+    registrationNumber: text('registration_number'),
+    taxTokenExpiresOn: date('tax_token_expires_on'),
+    fitnessExpiresOn: date('fitness_expires_on'),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('vehicles_plate_number_idx').on(table.plateNumber),
+    uniqueIndex('vehicles_one_active_per_driver_idx')
+      .on(table.driverId)
+      .where(sql`${table.isActive}`),
+  ],
+)
+
+/**
+ * Uploaded verification documents. The file itself lives in private object storage
+ * under `storage_key`; only short-lived signed URLs ever leave the server. A new upload
+ * of the same type does not replace the old row: the newest one counts, the rest is history.
+ */
+export const kycDocuments = pgTable(
+  'kyc_documents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    driverId: uuid('driver_id')
+      .notNull()
+      .references(() => drivers.userId, { onDelete: 'cascade' }),
+    /** Set for vehicle papers (registration, tax token, fitness). */
+    vehicleId: uuid('vehicle_id').references(() => vehicles.id, { onDelete: 'set null' }),
+    type: kycDocumentType('type').notNull(),
+    storageKey: text('storage_key').notNull(),
+    contentType: varchar('content_type', { length: 100 }).notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    status: kycDocumentStatus('status').notNull().default('submitted'),
+    rejectionReason: text('rejection_reason'),
+    reviewedBy: uuid('reviewed_by').references(() => users.id),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('kyc_documents_driver_type_idx').on(table.driverId, table.type, table.createdAt),
+  ],
+)
 
 export const trips = pgTable(
   'trips',
@@ -92,6 +172,7 @@ export const trips = pgTable(
     dropoffAddress: text('dropoff_address').notNull(),
     dropoffPoint: point('dropoff_point').notNull(),
     quotedFarePoisha: integer('quoted_fare_poisha').notNull(),
+    paymentMethod: paymentMethod('payment_method').notNull().default('cash'),
     /** Null only for trips created before breakdowns were stored. */
     fareBreakdown: jsonb('fare_breakdown').$type<FareBreakdown>(),
     distanceMeters: integer('distance_meters').notNull(),
@@ -101,10 +182,36 @@ export const trips = pgTable(
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
   },
   (table) => [
-    index('trips_rider_id_idx').on(table.riderId),
-    index('trips_driver_id_idx').on(table.driverId),
-    index('trips_status_idx').on(table.status),
+    // Ride history pages: one person's trips, newest first.
+    index('trips_rider_requested_idx').on(table.riderId, table.requestedAt.desc()),
+    index('trips_driver_requested_idx').on(table.driverId, table.requestedAt.desc()),
+    // Open requests a driver may be offered; admin lists by status.
+    index('trips_status_vehicle_requested_idx').on(
+      table.status,
+      table.vehicleType,
+      table.requestedAt.desc(),
+    ),
   ],
+)
+
+/**
+ * Stops between pickup and drop-off, in order (multi-stop rides). Pickup and drop-off
+ * stay on `trips`; a trip without stops has no rows here.
+ */
+export const tripStops = pgTable(
+  'trip_stops',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    /** 1, 2, 3… in the order the driver visits them. */
+    position: smallint('position').notNull(),
+    address: text('address').notNull(),
+    point: point('point').notNull(),
+    arrivedAt: timestamp('arrived_at', { withTimezone: true }),
+  },
+  (table) => [uniqueIndex('trip_stops_trip_position_idx').on(table.tripId, table.position)],
 )
 
 /**
@@ -224,5 +331,122 @@ export const refreshTokens = pgTable(
   (table) => [
     index('refresh_tokens_family_id_idx').on(table.familyId),
     index('refresh_tokens_user_id_idx').on(table.userId),
+  ],
+)
+
+/**
+ * Idempotency-Key records. A retried request with the same key (e.g. a ride request
+ * re-sent on a weak network) gets the first response back instead of a second ride.
+ */
+export const idempotencyKeys = pgTable(
+  'idempotency_keys',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    key: varchar('key', { length: 100 }).notNull(),
+    /** Method and route, so a key can't be replayed against a different endpoint. */
+    scope: varchar('scope', { length: 120 }).notNull(),
+    /** SHA-256 of the request body: the same key with a different body is refused. */
+    requestHash: varchar('request_hash', { length: 64 }).notNull(),
+    /** Null while the first request is still running. */
+    responseStatus: smallint('response_status'),
+    responseBody: jsonb('response_body'),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.key] }),
+    index('idempotency_keys_expires_at_idx').on(table.expiresAt),
+  ],
+)
+
+/**
+ * Transactional outbox. Events are written in the same transaction as the change they
+ * describe, then a relay publishes them (sockets, push, queues) and marks them done.
+ * If the server stops in between, nothing is lost: the relay picks them up again.
+ */
+export const outboxEvents = pgTable(
+  'outbox_events',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    /** e.g. 'trip.updated', 'trip.offered'. */
+    topic: varchar('topic', { length: 60 }).notNull(),
+    aggregateId: uuid('aggregate_id').notNull(),
+    payload: jsonb('payload').notNull(),
+    createdAt: createdAt(),
+    /** Not before this time (used for retry backoff). */
+    availableAt: timestamp('available_at', { withTimezone: true }).notNull().defaultNow(),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
+  },
+  (table) => [
+    index('outbox_events_pending_idx')
+      .on(table.availableAt)
+      .where(sql`${table.publishedAt} IS NULL`),
+  ],
+)
+
+/** One payment attempt for a trip, with any provider (cash counts as a provider). */
+export const payments = pgTable(
+  'payments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id),
+    payerId: uuid('payer_id')
+      .notNull()
+      .references(() => users.id),
+    method: paymentMethod('method').notNull(),
+    /** 'cash', 'bkash', 'nagad', 'sslcommerz'. */
+    provider: varchar('provider', { length: 30 }).notNull(),
+    /** The provider's transaction id, once known. */
+    providerRef: text('provider_ref'),
+    amountPoisha: integer('amount_poisha').notNull(),
+    refundedPoisha: integer('refunded_poisha').notNull().default(0),
+    status: paymentStatus('status').notNull().default('pending'),
+    failureReason: text('failure_reason'),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('payments_trip_id_idx').on(table.tripId),
+    uniqueIndex('payments_provider_ref_idx')
+      .on(table.provider, table.providerRef)
+      .where(sql`${table.providerRef} IS NOT NULL`),
+    check('payments_amount_positive', sql`${table.amountPoisha} > 0`),
+    check(
+      'payments_refund_within_amount',
+      sql`${table.refundedPoisha} >= 0 AND ${table.refundedPoisha} <= ${table.amountPoisha}`,
+    ),
+  ],
+)
+
+/**
+ * Double-entry ledger, in poisha. Rows are never updated or deleted (a trigger blocks
+ * it); a correction is a new transaction. Within one `transaction_id`, debits must
+ * equal credits (a deferred trigger checks this at commit).
+ */
+export const ledgerEntries = pgTable(
+  'ledger_entries',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    transactionId: uuid('transaction_id').notNull(),
+    account: ledgerAccount('account').notNull(),
+    /** The rider or driver the account belongs to; null for platform accounts. */
+    ownerId: uuid('owner_id').references(() => users.id),
+    direction: ledgerDirection('direction').notNull(),
+    amountPoisha: bigint('amount_poisha', { mode: 'number' }).notNull(),
+    tripId: uuid('trip_id').references(() => trips.id),
+    paymentId: uuid('payment_id').references(() => payments.id),
+    memo: text('memo'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('ledger_entries_transaction_idx').on(table.transactionId),
+    index('ledger_entries_owner_account_idx').on(table.ownerId, table.account, table.createdAt),
+    check('ledger_entries_amount_positive', sql`${table.amountPoisha} > 0`),
   ],
 )

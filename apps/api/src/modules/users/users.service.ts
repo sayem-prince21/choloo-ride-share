@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common'
 import type { DriverSummary, User, VehicleType } from '@choloo/types'
-import { and, avg, count, eq, inArray, isNotNull } from 'drizzle-orm'
+import { and, avg, count, eq, inArray } from 'drizzle-orm'
 import { DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
-import { drivers, ratings, users } from '../../infrastructure/database/schema.js'
+import { drivers, ratings, users, vehicles } from '../../infrastructure/database/schema.js'
 
 type UserRow = typeof users.$inferSelect
 
@@ -24,12 +24,16 @@ export class UsersService {
     return row ? toUser(row) : null
   }
 
-  /** The vehicle an approved driver drives, or null if they are not an approved driver. */
+  /**
+   * The type of the active vehicle of an approved driver, or null when the user is not
+   * an approved driver (still in verification, rejected or suspended) or has no vehicle.
+   */
   async findApprovedDriverVehicle(userId: string): Promise<VehicleType | null> {
     const [driver] = await this.db
-      .select({ vehicleType: drivers.vehicleType })
+      .select({ vehicleType: vehicles.type })
       .from(drivers)
-      .where(and(eq(drivers.userId, userId), isNotNull(drivers.approvedAt)))
+      .innerJoin(vehicles, and(eq(vehicles.driverId, drivers.userId), eq(vehicles.isActive, true)))
+      .where(and(eq(drivers.userId, userId), eq(drivers.kycStatus, 'approved')))
       .limit(1)
     return driver?.vehicleType ?? null
   }
@@ -46,13 +50,17 @@ export class UsersService {
           id: drivers.userId,
           name: users.name,
           photoUrl: drivers.photoUrl,
-          vehicleType: drivers.vehicleType,
-          vehicleModel: drivers.vehicleModel,
-          vehicleColor: drivers.vehicleColor,
-          plateNumber: drivers.plateNumber,
+          vehicleType: vehicles.type,
+          vehicleModel: vehicles.model,
+          vehicleColor: vehicles.color,
+          plateNumber: vehicles.plateNumber,
         })
         .from(drivers)
         .innerJoin(users, eq(users.id, drivers.userId))
+        .innerJoin(
+          vehicles,
+          and(eq(vehicles.driverId, drivers.userId), eq(vehicles.isActive, true)),
+        )
         .where(inArray(drivers.userId, ids)),
       this.db
         .select({ driverId: ratings.rateeId, average: avg(ratings.score), total: count() })

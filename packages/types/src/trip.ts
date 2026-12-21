@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { PaymentMethod } from './payment.js'
 import { PlaceSchema } from './location.js'
 import type { Place } from './location.js'
 import type { Poisha } from './money.js'
@@ -75,6 +76,8 @@ export interface Trip {
   /** Fare quoted to the rider before the trip, in poisha. */
   quotedFare: Poisha
   fare: FareBreakdown
+  /** How the rider pays. Only cash until the payments module lands. */
+  paymentMethod: PaymentMethod
   /** Null until a driver accepts. */
   driver: DriverSummary | null
   /** The score (1–5) the rider gave the driver, if any. */

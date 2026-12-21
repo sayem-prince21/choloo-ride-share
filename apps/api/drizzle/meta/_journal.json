@@ -36,6 +36,20 @@
       "when": 1797832789016,
       "tag": "0004_refresh-tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797851194368,
+      "tag": "0005_kyc-vehicles-payments-ledger-outbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797851213460,
+      "tag": "0006_immutable-ledger-and-audit",
+      "breakpoints": true
     }
   ]
 }

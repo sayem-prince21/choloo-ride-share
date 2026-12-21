@@ -89,8 +89,18 @@ UPDATE users SET role = 'admin', admin_role = 'super_admin' WHERE phone = '017XX
 From then on, super admins add the support team from the **Team** page of the admin panel.
 Every change made in the admin panel is kept in the **Audit log**.
 
-Drivers need `role = 'driver'` and a row in `drivers` with `approved_at` set. Fill
-`vehicle_model`, `vehicle_color` and `photo_url` too: riders see them on the driver card.
+Until the driver verification screens land, add a test driver by hand after they sign
+in once with the driver app:
+
+```sql
+UPDATE users SET role = 'driver', name = 'Karim' WHERE phone = '018XXXXXXXX';
+INSERT INTO drivers (user_id, license_number, kyc_status)
+  SELECT id, 'DL-123', 'approved' FROM users WHERE phone = '018XXXXXXXX';
+INSERT INTO vehicles (driver_id, type, plate_number, model, color)
+  SELECT id, 'bike', 'DHAKA-METRO-HA-12-3456', 'Yamaha FZ', 'Black' FROM users WHERE phone = '018XXXXXXXX';
+```
+
+Only drivers whose `kyc_status` is `approved` and who have an active vehicle can go online.
 
 ## Deploying
 

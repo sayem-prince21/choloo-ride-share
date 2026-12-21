@@ -19,6 +19,7 @@ export function toTrip(row: TripRow, extras: TripExtras = {}): Trip {
     pickup: { address: row.pickupAddress, lat: row.pickupPoint.y, lng: row.pickupPoint.x },
     dropoff: { address: row.dropoffAddress, lat: row.dropoffPoint.y, lng: row.dropoffPoint.x },
     quotedFare: row.quotedFarePoisha,
+    paymentMethod: row.paymentMethod,
     fare: row.fareBreakdown ?? totalOnly(row.quotedFarePoisha),
     driver: extras.driver ?? null,
     riderRating: extras.riderRating ?? null,

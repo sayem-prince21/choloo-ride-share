@@ -72,6 +72,23 @@ docker compose -f infra/deploy/docker-compose.prod.yml exec postgres \
 - **Monitoring.** At least: CPU and memory per container, request time and error rate
   from the Nginx log, and an alert when `/api/v1/health/ready` fails.
 
+## Database migrations after launch
+
+Several API copies run at once and a deploy replaces them one by one, so for a few
+minutes the old and the new code share one database. Every migration must work with
+both. Change the schema in two deploys ("expand, then contract"):
+
+1. **Expand:** add the new table or nullable column and copy data into it. The new code
+   reads and writes the new place; the old code keeps working because nothing it uses
+   has gone.
+2. **Contract:** in a later deploy, once no old copy is running, drop what is no longer
+   used.
+
+Also: create indexes on big tables with `CREATE INDEX CONCURRENTLY` (in a custom
+migration, outside a transaction); add `NOT NULL` only after back-filling; never rename a
+column in one step. Migration 0005 moved driver vehicles to their own table and dropped
+the old columns in one go. That is fine only because Choloo has not launched yet.
+
 ## Adding capacity
 
 - **More API copies on the same server:** add `api-4: *api` to the compose file and a

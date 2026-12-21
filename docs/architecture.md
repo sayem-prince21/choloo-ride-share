@@ -75,6 +75,20 @@ modules/trips/
 - **Apps never trust sockets alone.** On start-up they call `GET /trips/active` (and drivers
   `GET /trips/offers`) so a missed event cannot leave a screen stale.
 
+## Data model notes
+
+- **Money** is always integer poisha. `ledger_entries` is a double-entry ledger: each
+  money movement is one `transaction_id` whose debits equal its credits. The database
+  checks the balance at commit, and refuses edits or deletes (`ledger_entries` and
+  `audit_log` are append-only). Accounts are listed in `packages/types/src/payment.ts`.
+- **Drivers:** `drivers` is the profile and holds `kyc_status`
+  (`incomplete → pending_review → approved`, or `rejected` / `suspended`); vehicles are in
+  `vehicles` (one active per driver); documents in `kyc_documents`. Only an approved
+  driver with an active vehicle can go online or accept trips.
+- **Ready for the next steps:** `trip_stops` (multi-stop rides), `idempotency_keys`
+  (safe retries on weak networks), `outbox_events` (events that can't get lost) and
+  `payments` exist as tables; the code that uses them comes in the following steps.
+
 ## Admin roles
 
 Admins have an `admin_role`: `super_admin` or `support`. What each may do is one table,
