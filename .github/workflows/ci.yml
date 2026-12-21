@@ -66,5 +66,5 @@ jobs:
       - name: Production compose file is valid
         run: >-
           cp infra/deploy/env.production.example infra/deploy/.env.production &&
-          POSTGRES_PASSWORD=x REDIS_PASSWORD=y docker compose
+          POSTGRES_PASSWORD=x REDIS_PASSWORD=y REPLICATION_PASSWORD=z docker compose
           -f infra/deploy/docker-compose.prod.yml config --quiet
