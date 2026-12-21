@@ -171,6 +171,25 @@ modules/trips/
   `rider_fares` C, `platform_promotions` D / credit `driver_earnings` F − commission,
   `platform_commission` commission.
 
+## Multi-stop and scheduled rides
+
+- **Stops:** up to 3 between pickup and drop-off (`stops` on booking and quote), saved in
+  `trip_stops` in visiting order. The fare covers the whole route. During the ride the
+  driver marks each stop in order (`POST /trips/:id/stops/:position/arrived`). The driver's
+  navigation then goes to the next stop, and the rider sees it live.
+- **Booking ahead** (`POST/GET /scheduled-rides`, `DELETE /scheduled-rides/:id`): from 20
+  minutes to 7 days ahead, at most 3 upcoming per rider. Times are sent with an offset
+  (`…+06:00`); the app always uses Dhaka time, since Bangladesh has no daylight saving.
+  - The promo code and payment method are checked at booking time, so problems show up then.
+  - A delayed outbox event (`ride.scheduled_due`, due 10 minutes before pickup) turns the
+    booking into a normal ride request. The booking is first claimed (`scheduled` →
+    `dispatched`), and `trips.scheduled_ride_id` is unique. So an event that runs twice, or
+    retries after a crash between the claim and the booking, still makes exactly one trip.
+  - If the promo stopped working in the meantime, the ride goes without it and the rider is
+    told. If another ride of theirs is still on, the booking is marked `failed` with the
+    reason, and the rider gets a push.
+  - The fare is calculated at dispatch time; the booking keeps an estimate.
+
 ## Realtime and push
 
 - **Sockets.** `RealtimeService` runs Socket.IO on the API's HTTP server at path `/realtime`.

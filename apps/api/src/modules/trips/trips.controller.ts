@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Post,
   Query,
@@ -118,6 +119,17 @@ export class TripsController {
     @Body(new ZodValidationPipe(StartTripSchema)) input: StartTripInput,
   ): Promise<Trip> {
     return this.trips.start(id, driver, input.pin)
+  }
+
+  /** During the ride: the driver reached stop `position` (1, 2, 3…), in order. */
+  @Post(':id/stops/:position/arrived')
+  @Auth('driver')
+  stopArrived(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('position', new ParseIntPipe()) position: number,
+    @CurrentUser() driver: AuthUser,
+  ): Promise<Trip> {
+    return this.trips.stopArrived(id, driver, position)
   }
 
   /** The driver turns an offer down. */

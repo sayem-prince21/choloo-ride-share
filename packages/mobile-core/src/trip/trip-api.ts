@@ -1,5 +1,7 @@
 import type {
   AddTrustedContactInput,
+  ScheduleRideInput,
+  ScheduledRide,
   QuoteTripInput,
   TripQuote,
   Wallet,
@@ -39,6 +41,12 @@ export function createTripApi(http: Http) {
     /** Fare before booking, with a promo code's discount and the rider's credit. */
     quote: (input: QuoteTripInput) => post<TripQuote>('/trips/quote', input),
     get: (id: string) => http<Trip>(`/trips/${id}`),
+    // Booked-ahead rides
+    scheduleRide: (input: ScheduleRideInput, idempotencyKey: string) =>
+      post<ScheduledRide>('/scheduled-rides', input, { 'Idempotency-Key': idempotencyKey }),
+    scheduledRides: () => http<ScheduledRide[]>('/scheduled-rides'),
+    cancelScheduled: (id: string) =>
+      http<ScheduledRide>(`/scheduled-rides/${id}`, { method: 'DELETE' }),
     // Rider credit and referrals
     wallet: () => http<Wallet>('/me/wallet'),
     applyReferral: (code: string) => post<void>('/me/referral', { code }),
@@ -92,6 +100,9 @@ export function createTripApi(http: Http) {
     offers: () => http<TripOffer[]>('/trips/offers'),
     accept: (id: string) => post<Trip>(`/trips/${id}/accept`),
     reject: (id: string) => post<void>(`/trips/${id}/reject`),
+    /** During the ride: the driver reached stop `position` (1, 2, 3). */
+    stopArrived: (id: string, position: number) =>
+      post<Trip>(`/trips/${id}/stops/${position}/arrived`),
     arrived: (id: string) => post<Trip>(`/trips/${id}/arrived`),
     /** Needs the rider's pickup PIN. */
     start: (id: string, pin: string) => post<Trip>(`/trips/${id}/start`, { pin }),

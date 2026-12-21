@@ -20,6 +20,7 @@ import {
   TICKET_PRIORITIES,
   TICKET_STATUSES,
   SAVED_PLACE_LABELS,
+  SCHEDULED_RIDE_STATUSES,
   TRIP_STATUSES,
   USER_ROLES,
   VEHICLE_TYPES,
@@ -181,6 +182,8 @@ export const trips = pgTable(
     dropoffPoint: point('dropoff_point').notNull(),
     quotedFarePoisha: integer('quoted_fare_poisha').notNull(),
     paymentMethod: paymentMethod('payment_method').notNull().default('cash'),
+    /** The booked-ahead ride this trip was made from; unique, so a retried dispatch can't make two. */
+    scheduledRideId: uuid('scheduled_ride_id').unique(),
     /** Promo reserved at booking and the discount it gives (platform-paid). */
     promoId: uuid('promo_id'),
     discountPoisha: integer('discount_poisha').notNull().default(0),
@@ -539,6 +542,34 @@ export const referrals = pgTable(
   (table) => [
     index('referrals_referrer_idx').on(table.referrerId, table.rewardedAt),
     check('referrals_not_self', sql`${table.referrerId} <> ${table.refereeId}`),
+  ],
+)
+
+export const scheduledRideStatus = pgEnum('scheduled_ride_status', SCHEDULED_RIDE_STATUSES)
+
+/**
+ * A ride booked ahead. Holds the booking as it will be sent; a delayed outbox event turns
+ * it into a normal trip request shortly before the pickup time.
+ */
+export const scheduledRides = pgTable(
+  'scheduled_rides',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    riderId: uuid('rider_id')
+      .notNull()
+      .references(() => users.id),
+    /** The RequestTripInput to send at dispatch time. */
+    request: jsonb('request').$type<Record<string, unknown>>().notNull(),
+    scheduledFor: timestamp('scheduled_for', { withTimezone: true }).notNull(),
+    estimatedFarePoisha: integer('estimated_fare_poisha').notNull(),
+    status: scheduledRideStatus('status').notNull().default('scheduled'),
+    tripId: uuid('trip_id').references(() => trips.id),
+    failureReason: text('failure_reason'),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('scheduled_rides_rider_idx').on(table.riderId, table.status, table.scheduledFor),
   ],
 )
 

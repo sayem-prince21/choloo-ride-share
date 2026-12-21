@@ -1,4 +1,4 @@
-import type { DriverSummary, FareBreakdown, Trip, TripPayment } from '@choloo/types'
+import type { DriverSummary, FareBreakdown, Trip, TripPayment, TripStop } from '@choloo/types'
 import type { trips } from '../../infrastructure/database/schema.js'
 
 type TripRow = typeof trips.$inferSelect
@@ -8,6 +8,7 @@ export interface TripExtras {
   riderRating?: number | null
   payment?: TripPayment | null
   promoCode?: string | null
+  stops?: TripStop[]
 }
 
 /** Database row → API shape. PostGIS points are {x: longitude, y: latitude}. */
@@ -22,6 +23,8 @@ export function toTrip(row: TripRow, extras: TripExtras = {}): Trip {
     dropoff: { address: row.dropoffAddress, lat: row.dropoffPoint.y, lng: row.dropoffPoint.x },
     quotedFare: row.quotedFarePoisha,
     paymentMethod: row.paymentMethod,
+    stops: extras.stops ?? [],
+    scheduledRideId: row.scheduledRideId,
     promoCode: extras.promoCode ?? null,
     discountPoisha: row.discountPoisha,
     creditPoisha: row.creditPoisha,

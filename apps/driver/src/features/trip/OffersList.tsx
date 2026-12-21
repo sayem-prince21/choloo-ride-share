@@ -136,6 +136,14 @@ function OfferCard({
       <Text style={styles.address} numberOfLines={1}>
         → {trip.dropoff.address}
       </Text>
+      {trip.stops.length > 0 && (
+        <Text style={styles.line}>
+          {t('offers.stops', {
+            count: trip.stops.length,
+            n: formatNumber(trip.stops.length, language),
+          })}
+        </Text>
+      )}
       <Text style={styles.line}>
         {t(`driverPay.method.${trip.paymentMethod}`)} ·{' '}
         {t('offers.fare', { amount: formatTaka(trip.fare.total, language) })}

@@ -10,6 +10,7 @@ import { tripApi } from '../../shared/api'
 /** The fare for a ride not yet booked; refreshes when any choice changes. */
 export function useFareQuote(
   pickup: Place | undefined,
+  stops: Place[],
   destination: Place | undefined,
   vehicleType: VehicleType,
   promoCode: string | undefined,
@@ -19,6 +20,7 @@ export function useFareQuote(
       'quote',
       pickup?.lat,
       pickup?.lng,
+      stops.map((stop) => `${stop.lat},${stop.lng}`).join(';'),
       destination?.lat,
       destination?.lng,
       vehicleType,
@@ -27,6 +29,7 @@ export function useFareQuote(
     queryFn: () =>
       tripApi.quote({
         pickup: pickup as Place,
+        stops,
         dropoff: destination as Place,
         vehicleType,
         promoCode,

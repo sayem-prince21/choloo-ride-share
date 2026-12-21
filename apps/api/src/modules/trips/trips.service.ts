@@ -21,11 +21,12 @@ import type {
   RequestTripInput,
   Trip,
   TripOffer,
+  TripStop,
   PaymentMethod,
   TripStatus,
 } from '@choloo/types'
-import { and, desc, eq, inArray, lt } from 'drizzle-orm'
-import { haversineMeters } from '../../common/geo/haversine.js'
+import { and, desc, eq, inArray, isNull, lt } from 'drizzle-orm'
+import { routeMeters } from '../../common/geo/haversine.js'
 import { REDIS } from '../../infrastructure/redis/redis.module.js'
 import { Redis } from 'ioredis'
 import { isUniqueViolation } from '../../common/database/errors.js'
@@ -36,6 +37,7 @@ import {
   promos,
   ratings,
   tripEvents,
+  tripStops,
   trips,
 } from '../../infrastructure/database/schema.js'
 import type { AuthUser } from '../auth/auth.types.js'
@@ -102,7 +104,15 @@ export class TripsService implements OnModuleInit {
     )
   }
 
-  async requestTrip(riderId: string, input: RequestTripInput): Promise<Trip> {
+  /**
+   * `scheduledRideId` is set when a booked-ahead ride is being dispatched; the column is
+   * unique, so a retried dispatch can't create a second trip.
+   */
+  async requestTrip(
+    riderId: string,
+    input: RequestTripInput,
+    options: { scheduledRideId?: string } = {},
+  ): Promise<Trip> {
     const [active] = await this.db
       .select({ id: trips.id })
       .from(trips)
@@ -111,7 +121,8 @@ export class TripsService implements OnModuleInit {
     if (active) throw new ConflictException('You already have a trip in progress')
 
     this.assertPaymentMethodAvailable(input.paymentMethod)
-    const distanceMeters = Math.round(haversineMeters(input.pickup, input.dropoff))
+    // The fare covers the whole route, stops included.
+    const distanceMeters = Math.round(routeMeters([input.pickup, ...input.stops, input.dropoff]))
     const fare = this.pricing.quote(input.vehicleType, distanceMeters)
 
     const row = await this.db
@@ -130,9 +141,20 @@ export class TripsService implements OnModuleInit {
             paymentMethod: input.paymentMethod,
             useCredit: input.useCredit,
             distanceMeters,
+            scheduledRideId: options.scheduledRideId ?? null,
           })
           .returning()
         if (!created) throw new Error('Insert returned no trip')
+        if (input.stops.length > 0) {
+          await tx.insert(tripStops).values(
+            input.stops.map((stop, index) => ({
+              tripId: created.id,
+              position: index + 1,
+              address: stop.address,
+              point: { x: stop.lng, y: stop.lat },
+            })),
+          )
+        }
         if (input.promoCode) {
           // Refuses (422) and rolls the booking back if the code can't be used.
           const held = await this.promos.reserve(tx, riderId, created, input.promoCode)
@@ -335,9 +357,37 @@ export class TripsService implements OnModuleInit {
     )
   }
 
+  /** During the ride the driver marks each stop, in order. */
+  async stopArrived(tripId: string, driver: AuthUser, position: number): Promise<Trip> {
+    const row = await this.findRow(tripId)
+    this.assertAssignedDriver(row, driver)
+    if (row.status !== 'in_progress')
+      throw new ConflictException('Stops are marked during the ride')
+    const stops = await this.db
+      .select()
+      .from(tripStops)
+      .where(eq(tripStops.tripId, tripId))
+      .orderBy(tripStops.position)
+    const stop = stops.find((s) => s.position === position)
+    if (!stop) throw new NotFoundException('No such stop')
+    if (stops.some((s) => s.position < position && !s.arrivedAt)) {
+      throw new ConflictException('Mark the earlier stops first')
+    }
+    if (!stop.arrivedAt) {
+      await this.db
+        .update(tripStops)
+        .set({ arrivedAt: new Date() })
+        .where(and(eq(tripStops.id, stop.id), isNull(tripStops.arrivedAt)))
+      await this.republish(tripId)
+    }
+    const trip = await this.currentTrip(tripId)
+    if (!trip) throw new NotFoundException('Trip not found')
+    return trip
+  }
+
   /** The fare before booking, with what a promo code would take off and the rider's credit. */
   async quote(rider: AuthUser, input: QuoteTripInput): Promise<TripQuote> {
-    const distanceMeters = Math.round(haversineMeters(input.pickup, input.dropoff))
+    const distanceMeters = Math.round(routeMeters([input.pickup, ...input.stops, input.dropoff]))
     const fare = this.pricing.quote(input.vehicleType, distanceMeters)
     const [promo, creditBalancePoisha] = await Promise.all([
       input.promoCode
@@ -522,7 +572,7 @@ export class TripsService implements OnModuleInit {
 
     const tripIds = rows.map((row) => row.id)
     const promoIds = [...new Set(rows.flatMap((row) => (row.promoId ? [row.promoId] : [])))]
-    const [drivers, given, latestPayments, promoCodes] = await Promise.all([
+    const [drivers, given, latestPayments, promoCodes, stopRows] = await Promise.all([
       this.users.findDriverSummaries(driverIds),
       completedIds.length
         ? this.db
@@ -549,7 +599,24 @@ export class TripsService implements OnModuleInit {
             .from(promos)
             .where(inArray(promos.id, promoIds))
         : [],
+      this.db
+        .select()
+        .from(tripStops)
+        .where(inArray(tripStops.tripId, tripIds))
+        .orderBy(tripStops.position),
     ])
+    const stopsByTrip = new Map<string, TripStop[]>()
+    for (const stop of stopRows) {
+      const list = stopsByTrip.get(stop.tripId) ?? []
+      list.push({
+        position: stop.position,
+        address: stop.address,
+        lat: stop.point.y,
+        lng: stop.point.x,
+        arrivedAt: stop.arrivedAt?.toISOString() ?? null,
+      })
+      stopsByTrip.set(stop.tripId, list)
+    }
     const codeByPromo = new Map(promoCodes.map((promo) => [promo.id, promo.code]))
     const paymentByTrip = new Map(latestPayments.map(({ tripId, ...payment }) => [tripId, payment]))
     const scoreByTrip = new Map(given.map((rating) => [rating.tripId, rating.score]))
@@ -559,6 +626,7 @@ export class TripsService implements OnModuleInit {
         riderRating: scoreByTrip.get(row.id) ?? null,
         payment: paymentByTrip.get(row.id) ?? null,
         promoCode: row.promoId ? (codeByPromo.get(row.promoId) ?? null) : null,
+        stops: stopsByTrip.get(row.id) ?? [],
       }),
     )
   }

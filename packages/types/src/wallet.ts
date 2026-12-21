@@ -27,6 +27,7 @@ export type PromoProblem = (typeof PROMO_PROBLEMS)[number]
 /** POST /trips/quote: the fare before booking, with a promo code if the rider has one. */
 export const QuoteTripSchema = z.object({
   pickup: PlaceSchema,
+  stops: z.array(PlaceSchema).max(3).default([]),
   dropoff: PlaceSchema,
   vehicleType: VehicleTypeSchema,
   promoCode: PromoCodeSchema.optional(),

@@ -15,3 +15,10 @@ export function haversineMeters(from: Coordinates, to: Coordinates): number {
     Math.cos(toRadians(from.lat)) * Math.cos(toRadians(to.lat)) * Math.sin(dLng / 2) ** 2
   return 2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(a))
 }
+
+/** Straight-line length of a route through `points` in order (pickup, stops…, drop-off). */
+export function routeMeters(points: readonly Coordinates[]): number {
+  let total = 0
+  for (let i = 1; i < points.length; i++) total += haversineMeters(points[i - 1]!, points[i]!)
+  return total
+}

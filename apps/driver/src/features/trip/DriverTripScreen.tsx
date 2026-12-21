@@ -34,7 +34,13 @@ export function DriverTripScreen({ trip, onDismiss }: { trip: Trip; onDismiss: (
   })
   const needsPin = trip.status === 'driver_arrived'
 
-  const heading: Place = trip.status === 'in_progress' ? trip.dropoff : trip.pickup
+  // During the ride: the next stop not reached yet, then the drop-off.
+  const nextStop = trip.stops.find((stop) => !stop.arrivedAt)
+  const heading: Place = trip.status === 'in_progress' ? (nextStop ?? trip.dropoff) : trip.pickup
+  const stop = useMutation({
+    mutationFn: (position: number) => tripApi.stopArrived(trip.id, position),
+    onSuccess: (updated) => queryClient.setQueryData(tripKey(updated.id), updated),
+  })
   const finished = trip.status === 'completed' || trip.status === 'cancelled'
   const next = NEXT_ACTION[trip.status]
 
@@ -46,6 +52,15 @@ export function DriverTripScreen({ trip, onDismiss }: { trip: Trip; onDismiss: (
       <View style={styles.card}>
         <Text style={styles.label}>{t('driverTrip.pickup')}</Text>
         <Text style={styles.address}>{trip.pickup.address}</Text>
+        {trip.stops.map((s) => (
+          <View key={s.position}>
+            <Text style={styles.label}>
+              {t('driverTrip.stop', { n: s.position })}
+              {s.arrivedAt ? ` · ${t('driverTrip.stopDone')}` : ''}
+            </Text>
+            <Text style={[styles.address, s.arrivedAt && styles.done]}>{s.address}</Text>
+          </View>
+        ))}
         <Text style={styles.label}>{t('driverTrip.dropoff')}</Text>
         <Text style={styles.address}>{trip.dropoff.address}</Text>
       </View>
@@ -58,6 +73,14 @@ export function DriverTripScreen({ trip, onDismiss }: { trip: Trip; onDismiss: (
           label={t('driverTrip.navigate')}
           variant="secondary"
           onPress={() => navigateTo(heading)}
+        />
+      )}
+      {trip.status === 'in_progress' && nextStop && (
+        <Button
+          label={t('driverTrip.atStop', { n: nextStop.position })}
+          variant="secondary"
+          onPress={() => stop.mutate(nextStop.position)}
+          loading={stop.isPending}
         />
       )}
       {needsPin && (
@@ -133,6 +156,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   label: { color: colors.muted, fontSize: 13, marginTop: spacing.xs },
+  done: { color: colors.muted, textDecorationLine: 'line-through' },
   address: { color: colors.text, fontSize: 17 },
   error: { color: colors.danger, textAlign: 'center' },
 })

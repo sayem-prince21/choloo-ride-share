@@ -22,8 +22,13 @@ export const TRIP_STATUSES = [
 ] as const
 export type TripStatus = (typeof TRIP_STATUSES)[number]
 
+/** Stops between pickup and drop-off ("pick up a friend in Kalabagan on the way"). */
+export const MAX_STOPS = 3
+
 export const RequestTripSchema = z.object({
   pickup: PlaceSchema,
+  /** In visiting order. The fare covers the whole route. */
+  stops: z.array(PlaceSchema).max(MAX_STOPS).default([]),
   dropoff: PlaceSchema,
   vehicleType: VehicleTypeSchema,
   /** How the rider will pay. Cash if not given (older app versions). */
@@ -80,6 +85,11 @@ export interface TripPayment {
   refundedPoisha: number
 }
 
+export interface TripStop extends Place {
+  position: number
+  arrivedAt: string | null
+}
+
 export interface Trip {
   id: string
   riderId: string
@@ -93,6 +103,10 @@ export interface Trip {
   fare: FareBreakdown
   /** How the rider pays. */
   paymentMethod: PaymentMethod
+  /** Stops between pickup and drop-off, in order; `arrivedAt` once the driver got there. */
+  stops: TripStop[]
+  /** Set when this ride was booked ahead of time. */
+  scheduledRideId: string | null
   /** Promo used for this ride, and what it took off (paid by Choloo, not the driver). */
   promoCode: string | null
   discountPoisha: Poisha

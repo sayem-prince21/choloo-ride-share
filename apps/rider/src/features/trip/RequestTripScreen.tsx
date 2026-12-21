@@ -1,5 +1,13 @@
 import { ApiError, Button, colors, newIdempotencyKey, spacing } from '@choloo/mobile-core'
-import type { PaymentMethod, Place, RequestTripInput, Trip, VehicleType } from '@choloo/types'
+import { MAX_STOPS } from '@choloo/types'
+import type {
+  PaymentMethod,
+  Place,
+  RequestTripInput,
+  ScheduleRideInput,
+  Trip,
+  VehicleType,
+} from '@choloo/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
@@ -10,6 +18,8 @@ import { placesApi, tripApi } from '../../shared/api'
 import { DestinationSearch } from '../places/DestinationSearch'
 import { useCurrentLocation } from './useCurrentLocation'
 import { FarePreview, promoWorks, useFareQuote } from './FarePreview'
+import { SchedulePicker, toDhakaIso } from './SchedulePicker'
+import type { ScheduleChoice } from './SchedulePicker'
 import { PaymentPicker } from './PaymentPicker'
 import { VehiclePicker } from './VehiclePicker'
 
@@ -34,18 +44,31 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
   const [promoCode, setPromoCode] = useState<string>()
   const [useCredit, setUseCredit] = useState(true)
+  const [stops, setStops] = useState<Place[]>([])
+  // Where the next search result goes: the destination, or a stop on the way.
+  const [picking, setPicking] = useState<'destination' | 'stop'>('destination')
+  const [schedule, setSchedule] = useState<ScheduleChoice | null>(null)
 
   // One key per booking: tapping "Request" again after a network timeout re-sends the
   // same key, so the server can't create a second ride. A new choice gets a new key.
   const bookingKey = useRef(newIdempotencyKey())
   useEffect(() => {
     bookingKey.current = newIdempotencyKey()
-  }, [destination, vehicleType, paymentMethod, promoCode, useCredit])
+  }, [destination, stops, vehicleType, paymentMethod, promoCode, useCredit, schedule])
   const request = useMutation({
     mutationFn: (input: RequestTripInput) => tripApi.request(input, bookingKey.current),
     onSuccess: (trip) => {
       bookingKey.current = newIdempotencyKey()
       onRequested(trip)
+    },
+  })
+  const book = useMutation({
+    mutationFn: (input: ScheduleRideInput) => tripApi.scheduleRide(input, bookingKey.current),
+    onSuccess: () => {
+      bookingKey.current = newIdempotencyKey()
+      setSchedule(null)
+      void queryClient.invalidateQueries({ queryKey: ['scheduled-rides'] })
+      router.push('/scheduled')
     },
   })
   const save = useMutation({
@@ -57,6 +80,7 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
     location.status === 'ready'
       ? { ...location.coords, address: t('trip.currentLocation') }
       : undefined,
+    stops,
     destination,
     vehicleType,
     promoCode,
@@ -72,22 +96,31 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
   const pickup = location.coords
 
   function choose(place: Place) {
+    if (picking === 'stop') {
+      setStops((old) => [...old, place].slice(0, MAX_STOPS))
+      setPicking('destination')
+      return
+    }
     setDestination(place)
     map.current?.animateToRegion({ latitude: place.lat, longitude: place.lng, ...MAP_SPAN })
   }
 
   function requestRide() {
     if (!destination) return
-    request.mutate({
+    const input: RequestTripInput = {
       pickup: { ...pickup, address: t('trip.currentLocation') },
+      stops,
       dropoff: destination,
       vehicleType,
       paymentMethod,
       useCredit,
       // A code that doesn't apply is shown as such and left out of the booking.
       ...(promoCode && promoWorks(quote.data) && { promoCode }),
-    })
+    }
+    if (schedule) book.mutate({ ...input, scheduledFor: toDhakaIso(schedule) })
+    else request.mutate(input)
   }
+  const error = request.error ?? book.error
 
   return (
     <View style={styles.container}>
@@ -111,6 +144,9 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
           <Text style={styles.link} onPress={() => router.push('/history')}>
             {t('history.title')}
           </Text>
+          <Text style={styles.link} onPress={() => router.push('/scheduled')}>
+            {t('schedule.title')}
+          </Text>
           <Text style={styles.link} onPress={() => router.push('/places')}>
             {t('places.title')}
           </Text>
@@ -126,7 +162,28 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
         </View>
 
         <DestinationSearch near={pickup} onPick={choose} />
-        <Text style={styles.message}>{destination ? destination.address : t('trip.whereTo')}</Text>
+        <Text style={styles.message}>
+          {picking === 'stop'
+            ? t('trip.findStop')
+            : destination
+              ? destination.address
+              : t('trip.whereTo')}
+        </Text>
+        {stops.map((stop, index) => (
+          <Text
+            key={`${stop.lat},${stop.lng},${index}`}
+            style={styles.stop}
+            onPress={() => setStops((old) => old.filter((_, i) => i !== index))}
+            accessibilityHint={t('trip.removeStop')}
+          >
+            {t('trip.stopN', { n: index + 1 })}: {stop.address} ✕
+          </Text>
+        ))}
+        {destination && stops.length < MAX_STOPS && picking === 'destination' && (
+          <Text style={styles.link} onPress={() => setPicking('stop')}>
+            {t('trip.addStop')}
+          </Text>
+        )}
         {destination && (
           <View style={styles.saveRow}>
             <Text style={styles.link} onPress={() => save.mutate('home')}>
@@ -149,16 +206,17 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
             onUseCredit={setUseCredit}
           />
         )}
-        {request.error && (
+        <SchedulePicker value={schedule} onChange={setSchedule} />
+        {error && (
           <Text style={styles.error}>
-            {request.error instanceof ApiError ? request.error.message : t('error.generic')}
+            {error instanceof ApiError ? error.message : t('error.generic')}
           </Text>
         )}
         <Button
-          label={t('trip.request')}
+          label={schedule ? t('schedule.book') : t('trip.request')}
           onPress={requestRide}
-          disabled={!destination}
-          loading={request.isPending}
+          disabled={!destination || picking === 'stop'}
+          loading={request.isPending || book.isPending}
         />
       </View>
     </View>
@@ -172,6 +230,7 @@ const styles = StyleSheet.create({
   links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.lg, rowGap: spacing.xs },
   saveRow: { flexDirection: 'row', gap: spacing.lg },
   link: { color: colors.brandDark, fontSize: 14, fontWeight: '600' },
+  stop: { color: colors.text, fontSize: 14 },
   center: { flex: 1, textAlign: 'center', textAlignVertical: 'center', padding: spacing.lg },
   message: { color: colors.text, fontSize: 15 },
   error: { color: colors.danger },
