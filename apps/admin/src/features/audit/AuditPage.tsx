@@ -22,6 +22,9 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   'promo.created': 'Created a promo',
   'promo.deactivated': 'Turned off a promo',
   'credit.granted': 'Gave ride credit',
+  'payout.paid': 'Paid a driver',
+  'payout.rejected': 'Rejected a payout',
+  'deposit.recorded': 'Recorded a driver deposit',
 }
 
 export function AuditPage() {
@@ -118,6 +121,12 @@ function describe(entry: AuditEntry): string {
     case 'promo.created':
     case 'promo.deactivated':
       return String(d['code'])
+    case 'payout.paid':
+      return `${formatTaka(Number(d['amountPoisha']))} · TrxID ${String(d['reference'])}`
+    case 'payout.rejected':
+      return `"${String(d['note'])}"`
+    case 'deposit.recorded':
+      return `${formatTaka(Number(d['amountPoisha']))} · TrxID ${String(d['reference'])}`
     case 'credit.granted':
       return `${formatTaka(Number(d['amountPoisha']))} to ${String(d['phone'])} — "${String(d['reason'])}"`
     case 'sos.acknowledged':

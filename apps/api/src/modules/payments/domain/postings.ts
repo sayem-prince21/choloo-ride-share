@@ -138,3 +138,29 @@ export function isBalanced(postings: Posting[]): boolean {
   }
   return total === 0
 }
+
+/**
+ * Paying a driver what Choloo owes them (sent by bKash):
+ *   debit  driver_earnings (driver)  amount   (we owe them less)
+ *   credit driver_payouts  (driver)  amount   (money gone out to them)
+ */
+export function payoutPostings(driverId: string, amountPoisha: number): Posting[] {
+  if (amountPoisha <= 0) throw new RangeError('Bad payout amount')
+  return [
+    { account: 'driver_earnings', direction: 'debit', amountPoisha, ownerId: driverId },
+    { account: 'driver_payouts', direction: 'credit', amountPoisha, ownerId: driverId },
+  ]
+}
+
+/**
+ * A driver paying in commission they owe from cash rides (to our bKash merchant account):
+ *   debit  provider_clearing          amount   (money arriving with the provider)
+ *   credit driver_cash_held (driver)  amount   (they hold less of our money)
+ */
+export function depositPostings(driverId: string, amountPoisha: number): Posting[] {
+  if (amountPoisha <= 0) throw new RangeError('Bad deposit amount')
+  return [
+    { account: 'provider_clearing', direction: 'debit', amountPoisha, ownerId: null },
+    { account: 'driver_cash_held', direction: 'credit', amountPoisha, ownerId: driverId },
+  ]
+}

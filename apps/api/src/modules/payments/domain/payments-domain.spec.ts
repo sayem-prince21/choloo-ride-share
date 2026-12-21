@@ -3,7 +3,9 @@ import { commissionOf, poishaToTakaString, takaStringToPoisha } from './money.js
 import {
   creditGrantPostings,
   creditUsePostings,
+  depositPostings,
   isBalanced,
+  payoutPostings,
   refundPostings,
   tripPaymentPostings,
 } from './postings.js'
@@ -179,5 +181,14 @@ describe('promo and credit postings', () => {
     expect(isBalanced(creditGrantPostings('r', 5000))).toBe(true)
     expect(isBalanced(creditUsePostings('r', 5000))).toBe(true)
     expect(() => creditGrantPostings('r', 0)).toThrow(RangeError)
+  })
+})
+
+describe('driver payouts and deposits', () => {
+  it('both balance and refuse zero', () => {
+    expect(isBalanced(payoutPostings('d', 50_000))).toBe(true)
+    expect(isBalanced(depositPostings('d', 2_000))).toBe(true)
+    expect(() => payoutPostings('d', 0)).toThrow(RangeError)
+    expect(() => depositPostings('d', -1)).toThrow(RangeError)
   })
 })

@@ -15,6 +15,7 @@ import {
   LEDGER_DIRECTIONS,
   PAYMENT_METHODS,
   PAYMENT_STATUSES,
+  PAYOUT_STATUSES,
   SOS_STATUSES,
   TICKET_CATEGORIES,
   TICKET_PRIORITIES,
@@ -570,6 +571,34 @@ export const scheduledRides = pgTable(
   },
   (table) => [
     index('scheduled_rides_rider_idx').on(table.riderId, table.status, table.scheduledFor),
+  ],
+)
+
+export const payoutStatus = pgEnum('payout_status', PAYOUT_STATUSES)
+
+/** A driver asks to be paid what Choloo owes them; the money moves when admin marks it paid. */
+export const payoutRequests = pgTable(
+  'payout_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    driverId: uuid('driver_id')
+      .notNull()
+      .references(() => users.id),
+    amountPoisha: integer('amount_poisha').notNull(),
+    bkashNumber: varchar('bkash_number', { length: 11 }).notNull(),
+    status: payoutStatus('status').notNull().default('requested'),
+    reference: varchar('reference', { length: 40 }),
+    note: text('note'),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    check('payout_requests_amount_positive', sql`${table.amountPoisha} > 0`),
+    // One open request per driver: no stacking requests against the same balance.
+    uniqueIndex('payout_requests_one_open_idx')
+      .on(table.driverId)
+      .where(sql`${table.status} = 'requested'`),
   ],
 )
 

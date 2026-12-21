@@ -190,6 +190,28 @@ modules/trips/
     reason, and the rider gets a push.
   - The fare is calculated at dispatch time; the booking keeps an estimate.
 
+## Driver earnings and payouts
+
+- A driver's **balance** comes straight from the ledger: `driver_earnings` (what Choloo owes
+  them) minus `driver_cash_held` (cash they took from riders on Choloo's behalf).
+  - Positive: Choloo owes the driver, and they can withdraw.
+  - Negative: the driver owes the commission from cash rides.
+- `GET /drivers/me/earnings?range=today|week|month` gives, in Dhaka calendar days: rides,
+  fares, the driver's share, commission, cash collected, the last 7 days, recent rides, the
+  balance, and payouts and deposits.
+- **Payout:** the driver asks (`POST /drivers/me/payout-requests`, at least ৳500, at most
+  their balance, one open request at a time). Admin (`/admin/payout-requests`, permission
+  `payouts.manage`, super admin only) sends the bKash, then records its TrxID.
+  - In one transaction this claims the request, locks the driver's row, checks the balance
+    again, and posts debit `driver_earnings` / credit `driver_payouts`. The driver gets a
+    push.
+  - The same money can't be paid twice.
+- **Deposit:** a driver who owes commission sends it to Choloo's bKash merchant number.
+  Admin records it (`POST /admin/drivers/:id/deposits`, Idempotency-Key): debit
+  `provider_clearing` / credit `driver_cash_held`.
+- Every payout, rejection and deposit is written to the audit log. Nothing here moves money
+  by itself; automatic bKash disbursement can be added later behind the same steps.
+
 ## Realtime and push
 
 - **Sockets.** `RealtimeService` runs Socket.IO on the API's HTTP server at path `/realtime`.

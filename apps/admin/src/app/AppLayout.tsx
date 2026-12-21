@@ -11,6 +11,7 @@ const NAV_ITEMS: { to: string; label: string; permission: AdminPermission }[] = 
   { to: '/tickets', label: 'Tickets', permission: 'tickets.handle' },
   { to: '/drivers', label: 'Drivers', permission: 'drivers.view' },
   { to: '/promos', label: 'Promos', permission: 'promos.manage' },
+  { to: '/payouts', label: 'Payouts', permission: 'payouts.manage' },
   { to: '/team', label: 'Team', permission: 'team.manage' },
   { to: '/audit', label: 'Audit log', permission: 'audit.view' },
 ]

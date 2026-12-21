@@ -1,6 +1,7 @@
 export * from './admin.js'
 export * from './auth.js'
 export * from './chat.js'
+export * from './earnings.js'
 export * from './kyc.js'
 export * from './location.js'
 export * from './money.js'
