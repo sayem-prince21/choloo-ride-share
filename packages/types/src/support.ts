@@ -14,7 +14,15 @@ export type TicketCategory = (typeof TICKET_CATEGORIES)[number]
 
 /** Categories each side may pick. A rider reports a driver, a driver reports a rider. */
 export const TICKET_CATEGORIES_FOR = {
-  rider: ['lost_item', 'driver_behaviour', 'fare_issue', 'payment_issue', 'safety', 'app_problem', 'other'],
+  rider: [
+    'lost_item',
+    'driver_behaviour',
+    'fare_issue',
+    'payment_issue',
+    'safety',
+    'app_problem',
+    'other',
+  ],
   driver: ['rider_behaviour', 'fare_issue', 'payment_issue', 'safety', 'app_problem', 'other'],
 } as const satisfies Record<'rider' | 'driver', readonly TicketCategory[]>
 
@@ -28,7 +36,13 @@ export const TRIP_TICKET_CATEGORIES: readonly TicketCategory[] = [
   'safety',
 ]
 
-export const TICKET_STATUSES = ['open', 'in_progress', 'waiting_on_user', 'resolved', 'closed'] as const
+export const TICKET_STATUSES = [
+  'open',
+  'in_progress',
+  'waiting_on_user',
+  'resolved',
+  'closed',
+] as const
 export type TicketStatus = (typeof TICKET_STATUSES)[number]
 
 export const TICKET_PRIORITIES = ['normal', 'high', 'urgent'] as const
@@ -42,7 +56,11 @@ export const CreateTicketSchema = z
   .object({
     tripId: z.uuid().optional(),
     category: z.enum(TICKET_CATEGORIES),
-    description: z.string().trim().min(10, 'Tell us a little more (at least 10 characters)').max(TICKET_TEXT_MAX),
+    description: z
+      .string()
+      .trim()
+      .min(10, 'Tell us a little more (at least 10 characters)')
+      .max(TICKET_TEXT_MAX),
     /** Lost items only: what it is ("black wallet", "blue umbrella"). */
     itemDescription: z.string().trim().min(2).max(200).optional(),
   })
@@ -62,7 +80,9 @@ export const TicketReplySchema = z.object({
 export type TicketReplyInput = z.infer<typeof TicketReplySchema>
 
 /** Support's reply; `internal` notes are never shown to the user. */
-export const AdminTicketReplySchema = TicketReplySchema.extend({ internal: z.boolean().default(false) })
+export const AdminTicketReplySchema = TicketReplySchema.extend({
+  internal: z.boolean().default(false),
+})
 export type AdminTicketReplyInput = z.infer<typeof AdminTicketReplySchema>
 
 export const SetTicketStatusSchema = z.object({ status: z.enum(TICKET_STATUSES) })
