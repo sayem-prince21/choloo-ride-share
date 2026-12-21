@@ -70,6 +70,8 @@ const EnvSchema = z
       .int()
       .min(1000)
       .default(15 * 60_000),
+    /** Drop trip_events months older than this (0 = keep forever). The audit log is never dropped. */
+    TRIP_EVENTS_RETENTION_MONTHS: z.coerce.number().int().min(0).max(240).default(0),
     /** Credit both riders get when a referred friend finishes their first ride (5000 = ৳50). */
     REFERRAL_REWARD_POISHA: z.coerce.number().int().min(0).max(100_000).default(5000),
     /** Most referral rewards one rider can earn per calendar month (stops farming). */

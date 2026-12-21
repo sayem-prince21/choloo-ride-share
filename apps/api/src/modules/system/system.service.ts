@@ -12,6 +12,7 @@ import { AuditService } from '../audit/audit.service.js'
 import type { AuthUser } from '../auth/auth.types.js'
 import { PUSH_QUEUE } from '../notifications/push-queue.js'
 import { HEARTBEAT_PREFIX } from '../notifications/push.worker.js'
+import { PARTITIONED_TABLES } from './maintenance.worker.js'
 
 /** Background work an operator can see and fix: the push queue and the outbox. */
 @Injectable()
@@ -53,6 +54,7 @@ export class SystemService {
       },
       workers: await this.workers(),
       replica: this.replica.state,
+      partitions: await this.partitions(),
       outbox: {
         pending: outbox?.pending ?? 0,
         oldestPendingSeconds: outbox?.oldest ?? null,
@@ -157,6 +159,23 @@ export class SystemService {
       )
     })
     this.outbox.nudge()
+  }
+
+  /** Months of partitions ready ahead, and rows that landed in the catch-all partition. */
+  private async partitions(): Promise<SystemStatus['partitions']> {
+    return Promise.all(
+      PARTITIONED_TABLES.map(async (table) => {
+        const result = await this.db.execute<{ ahead: number | null; stray: number }>(sql`
+          SELECT
+            (SELECT max((substring(c.relname from '_y([0-9]{4})m')::int - extract(year FROM now())::int) * 12
+                 + substring(c.relname from 'm([0-9]{2})$')::int - extract(month FROM now())::int)
+             FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+             WHERE i.inhparent = ${table}::regclass AND c.relname ~ '_y[0-9]{4}m[0-9]{2}$') AS ahead,
+            (SELECT count(*)::int FROM (SELECT 1 FROM ${sql.raw(`"${table}_default"`)} LIMIT 100000) d) AS stray`)
+        const row = result.rows[0]
+        return { table, monthsAhead: row?.ahead ?? -1, defaultRows: row?.stray ?? 0 }
+      }),
+    )
   }
 
   private async workers(): Promise<SystemStatus['workers']> {

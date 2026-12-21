@@ -383,6 +383,10 @@ Production layout, load balancing and scaling are in [deployment.md](deployment.
 - **Live locations in Redis, not PostgreSQL.** A ping every 4 seconds from every driver would
   swamp the database, and an old position is worthless.
 - **Money in integer poisha.** Floating-point taka cannot add up exactly.
+- **Monthly partitions for the log tables.** `trip_events` and `audit_log` only ever grow.
+  Partitioning by month keeps their indexes small and lets old trip events be dropped a
+  month at a time. Their primary keys include `created_at` because PostgreSQL requires the
+  partition key in every unique index.
 - **Data stays in Bangladesh.** BRTA's ride-sharing guideline requires it, so production
   servers must be hosted in the country.
 

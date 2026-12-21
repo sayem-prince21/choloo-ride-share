@@ -141,6 +141,13 @@
       "when": 1797874927802,
       "tag": "0019_audit-target-id-text",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797876950048,
+      "tag": "0020_partition-trip-events-audit-log",
+      "breakpoints": true
     }
   ]
 }

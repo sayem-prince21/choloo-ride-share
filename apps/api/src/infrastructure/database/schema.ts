@@ -298,7 +298,7 @@ export const tripStops = pgTable(
 export const tripEvents = pgTable(
   'trip_events',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: uuid('id').notNull().defaultRandom(),
     tripId: uuid('trip_id')
       .notNull()
       .references(() => trips.id, { onDelete: 'cascade' }),
@@ -307,7 +307,11 @@ export const tripEvents = pgTable(
     actorId: uuid('actor_id').references(() => users.id),
     createdAt: createdAt(),
   },
-  (table) => [index('trip_events_trip_id_idx').on(table.tripId)],
+  // Partitioned by month on created_at (migration 0020): the key must be in the primary key.
+  (table) => [
+    primaryKey({ columns: [table.id, table.createdAt] }),
+    index('trip_events_trip_id_idx').on(table.tripId),
+  ],
 )
 
 /**
@@ -711,7 +715,7 @@ export const savedPlaces = pgTable(
 export const auditLog = pgTable(
   'audit_log',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: uuid('id').notNull().defaultRandom(),
     actorId: uuid('actor_id')
       .notNull()
       .references(() => users.id),
@@ -722,7 +726,11 @@ export const auditLog = pgTable(
     details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt(),
   },
-  (table) => [index('audit_log_created_at_idx').on(table.createdAt)],
+  // Partitioned by month on created_at (migration 0020).
+  (table) => [
+    primaryKey({ columns: [table.id, table.createdAt] }),
+    index('audit_log_created_at_idx').on(table.createdAt),
+  ],
 )
 
 /**

@@ -129,6 +129,24 @@ the old columns in one go. That is fine only because Choloo has not launched yet
   `pg_hba.conf`, then `SELECT pg_reload_conf();`.
 - Without `DATABASE_REPLICA_URL` the API simply reads everything from the primary.
 
+## Monthly partitions
+
+- `trip_events` and `audit_log` grow fastest, so since migration 0020 each is split into one
+  partition per month (`trip_events_y2027m01`, …) plus a `_default` catch-all. Queries by
+  date only touch the months they need, and old data can be removed a month at a time with
+  no slow `DELETE` and no table bloat.
+- **Upkeep:** the worker runs `ensure_monthly_partitions` at start and daily at 03:15 Dhaka
+  time, keeping 3 months ready ahead. It is safe with several workers (advisory lock).
+- **Retention:** `TRIP_EVENTS_RETENTION_MONTHS` (default 0 = keep everything) drops whole
+  months of `trip_events` older than that. The audit log is never dropped; archive it with
+  backups before removing anything by hand.
+- **Admin → System → Log partitions** turns red when fewer than 1 month is ready ahead or rows
+  landed in `_default` (the worker was down for months). To fix the second case, move those
+  rows out by hand (`DETACH` the default, create the month, re-insert, re-attach); the
+  maintenance job skips such months with a notice instead of failing.
+- **Migration 0020 on a big database** copies both tables in one transaction and locks them
+  while it runs. Run it in a quiet hour after a backup.
+
 ## Adding capacity
 
 - **More API copies on the same server:** add `api-4: *api` to the compose file and a

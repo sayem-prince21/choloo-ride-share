@@ -41,7 +41,7 @@ export function SystemPage() {
       </header>
 
       {s && (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
           <Card title="Push workers" warn={s.workers.length === 0}>
             {s.workers.length === 0 ? (
               <p className="text-red-600">No worker running: pushes are waiting.</p>
@@ -61,6 +61,20 @@ export function SystemPage() {
             <p className={s.pushQueue.failed > 0 ? 'font-medium text-red-600' : ''}>
               {s.pushQueue.failed} failed
             </p>
+          </Card>
+          <Card
+            title="Log partitions"
+            warn={s.partitions.some((p) => p.monthsAhead < 1 || p.defaultRows > 0)}
+          >
+            {s.partitions.map((p) => (
+              <p
+                key={p.table}
+                className={p.monthsAhead < 1 || p.defaultRows > 0 ? 'text-red-600' : ''}
+              >
+                {p.table}: {p.monthsAhead} months ready
+                {p.defaultRows > 0 && ` · ${p.defaultRows} rows missed their month`}
+              </p>
+            ))}
           </Card>
           <Card title="Read replica" warn={s.replica.configured && !s.replica.healthy}>
             {!s.replica.configured ? (
