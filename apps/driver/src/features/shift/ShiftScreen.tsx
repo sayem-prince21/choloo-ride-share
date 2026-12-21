@@ -3,6 +3,7 @@ import type { Language } from '@choloo/mobile-core'
 import { REALTIME_EVENTS } from '@choloo/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { router } from 'expo-router'
 import { useState } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { realtime, tripApi } from '../../shared/api'
@@ -67,6 +68,11 @@ export function ShiftScreen() {
         }}
         loading={online.isPending || goOnline.isPending || goOffline.isPending}
         variant={isOnline ? 'secondary' : 'primary'}
+      />
+      <Button
+        label={t('contacts.title')}
+        variant="secondary"
+        onPress={() => router.push('/contacts')}
       />
       <Button
         label={t('common.signOut')}

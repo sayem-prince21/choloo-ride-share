@@ -1,6 +1,7 @@
 import {
   Button,
   FareBreakdownView,
+  SafetyActions,
   TripChat,
   colors,
   formatTaka,
@@ -17,6 +18,7 @@ import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native'
 import MapView, { Marker } from 'react-native-maps'
 import { realtime, tripApi } from '../../shared/api'
+import { quickLocation } from '../../shared/quick-location'
 import { DriverCard } from './DriverCard'
 import { PaymentStatus } from './PaymentStatus'
 import { PickupPin } from './PickupPin'
@@ -83,6 +85,7 @@ export function TripScreen({ trip, onDismiss }: TripScreenProps) {
         <Text style={styles.status}>{t(`trip.status.${trip.status}`)}</Text>
         {trip.driver && trip.status !== 'cancelled' && <DriverCard driver={trip.driver} />}
         <PickupPin trip={trip} />
+        <SafetyActions trip={trip} api={tripApi} getLocation={quickLocation} />
         {trip.status !== 'cancelled' && (
           <TripChat trip={trip} me="rider" api={tripApi} realtime={realtime} />
         )}

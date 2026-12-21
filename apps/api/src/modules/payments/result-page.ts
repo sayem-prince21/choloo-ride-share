@@ -8,16 +8,17 @@ const TEXT: Record<PaymentOutcome, { bn: string; en: string; color: string }> = 
 
 /**
  * The small page the rider's browser lands on after bKash or SSLCommerz. It sends the
- * rider back to the app; the app also learns the result live over the socket.
+ * rider back to the app (meta refresh: the API's CSP blocks inline scripts); the app
+ * also learns the result live over the socket.
  */
 export function resultPage(outcome: PaymentOutcome, appReturnUrl: string): string {
   const text = TEXT[outcome]
   const back = `${appReturnUrl}?status=${outcome}`
   return `<!doctype html><html lang="bn"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="1;url=${back}">
 <title>${text.en}</title>
 <style>body{font-family:system-ui,sans-serif;display:flex;min-height:90vh;align-items:center;justify-content:center;text-align:center;color:#0f172a}
 h1{color:${text.color};font-size:22px}a{display:inline-block;margin-top:16px;padding:12px 20px;background:#059669;color:#fff;border-radius:10px;text-decoration:none}</style>
-</head><body><main><h1>${text.bn}</h1><p>${text.en}</p><a href="${back}">অ্যাপে ফিরে যান · Back to the app</a></main>
-<script>setTimeout(function(){location.href=${JSON.stringify(back)}},1200)</script></body></html>`
+</head><body><main><h1>${text.bn}</h1><p>${text.en}</p><a href="${back}">অ্যাপে ফিরে যান · Back to the app</a></main></body></html>`
 }

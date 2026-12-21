@@ -17,6 +17,8 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   'driver.reinstated': 'Reinstated driver',
   'payment.refunded': 'Refunded payment',
   'trip.messages_viewed': 'Read trip chat',
+  'sos.acknowledged': 'Took an SOS alert',
+  'sos.resolved': 'Resolved an SOS alert',
 }
 
 export function AuditPage() {
@@ -110,6 +112,10 @@ function describe(entry: AuditEntry): string {
       return `Driver ${entry.targetId.slice(0, 8)} — "${String(d['reason'])}"`
     case 'payment.refunded':
       return `${formatTaka(Number(d['amountPoisha']))} — "${String(d['reason'])}"`
+    case 'sos.acknowledged':
+      return `Alert ${entry.targetId.slice(0, 8)}`
+    case 'sos.resolved':
+      return `Alert ${entry.targetId.slice(0, 8)} — "${String(d['note'])}"`
     case 'trip.messages_viewed':
       return `Trip ${entry.targetId.slice(0, 8)}`
     case 'trip.cancelled':

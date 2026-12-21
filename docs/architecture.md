@@ -98,6 +98,29 @@ modules/trips/
   SSL Wireless or Twilio number pool). It will sit behind a port like SMS does, once the
   provider is chosen.
 
+## Safety: SOS, live share link, trusted contacts
+
+- **Trusted contacts** (`/me/trusted-contacts`): up to 5 per rider or driver. They get SMS;
+  they don't need the app.
+- **Share link** (`POST /trips/:id/share`, `DELETE` to turn every link off): a 256-bit random
+  token; only its SHA-256 is stored, so a database leak gives no working links. The page
+  (`GET /share/:token`) is plain server HTML that refreshes itself every 15 s, with no
+  JavaScript, so it opens on any phone browser. It shows status, the driver's first name,
+  vehicle and plate, a map link to the driver's current position and a 999 button, but no
+  phone numbers. It works for at most 12 h, and for 1 h after the ride ends.
+- **SOS** (`POST /trips/:id/sos`, optional location): allowed during the ride and up to
+  30 minutes after drop-off. The alert and its outbox event are saved in one transaction.
+  The relay then texts every trusted contact a fresh live link, and retries if the SMS
+  gateway fails. A unique index allows one open alert per person per trip, so a panicked
+  double tap returns the same alert. The app always offers **999** first.
+- **Safety queue** (`/admin/sos`, permission `safety.respond`): every admin page polls open
+  alerts every 5 s and shows a red banner, a beep and the count in the tab title. Support sees
+  who pressed, both phone numbers, the plate, where SOS was pressed and where the driver is
+  now. They then take the alert (the person gets a push) and resolve it with a note. Both
+  steps go in the audit log.
+- SMS goes through the `SmsSender` port, so it needs the real SMS gateway (step 1c) in
+  production.
+
 ## Realtime and push
 
 - **Sockets.** `RealtimeService` runs Socket.IO on the API's HTTP server at path `/realtime`.

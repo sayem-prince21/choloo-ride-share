@@ -99,6 +99,9 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
           <Text style={styles.link} onPress={() => router.push('/places')}>
             {t('places.title')}
           </Text>
+          <Text style={styles.link} onPress={() => router.push('/contacts')}>
+            {t('contacts.title')}
+          </Text>
         </View>
 
         <DestinationSearch near={pickup} onPick={choose} />

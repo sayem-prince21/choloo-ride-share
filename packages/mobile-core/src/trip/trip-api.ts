@@ -1,6 +1,11 @@
 import type {
+  AddTrustedContactInput,
   DriverStats,
+  RaiseSosInput,
+  SosReceipt,
   TripMessage,
+  TripShareLink,
+  TrustedContact,
   MyTripsQuery,
   RateTripInput,
   RequestTripInput,
@@ -42,6 +47,17 @@ export function createTripApi(http: Http) {
     sendMessage: (id: string, body: string, idempotencyKey: string) =>
       post<TripMessage>(`/trips/${id}/messages`, { body }, { 'Idempotency-Key': idempotencyKey }),
     markRead: (id: string) => post<void>(`/trips/${id}/messages/read`),
+    // Safety (both sides)
+    share: (id: string, notifyContacts: boolean) =>
+      post<TripShareLink>(`/trips/${id}/share`, { notifyContacts }),
+    stopSharing: (id: string) => http<void>(`/trips/${id}/share`, { method: 'DELETE' }),
+    /** Same key for retries of one press. */
+    sos: (id: string, input: RaiseSosInput, idempotencyKey: string) =>
+      post<SosReceipt>(`/trips/${id}/sos`, input, { 'Idempotency-Key': idempotencyKey }),
+    contacts: () => http<TrustedContact[]>('/me/trusted-contacts'),
+    addContact: (input: AddTrustedContactInput) =>
+      post<TrustedContact>('/me/trusted-contacts', input),
+    removeContact: (id: string) => http<void>(`/me/trusted-contacts/${id}`, { method: 'DELETE' }),
     /** The 4-digit code the rider tells the driver at pickup. */
     pickupPin: (id: string) => http<{ pin: string }>(`/trips/${id}/pickup-pin`),
     /** After the trip: pay online. Same key for retries of one attempt. */

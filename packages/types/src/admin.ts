@@ -14,6 +14,8 @@ export const ADMIN_PERMISSIONS = {
   'trips.cancel': ['super_admin', 'support'],
   /** Reading a trip's private chat (complaints, lost items). Every read is audited. */
   'trips.messages': ['super_admin', 'support'],
+  /** See SOS alerts and act on them. */
+  'safety.respond': ['super_admin', 'support'],
   'drivers.view': ['super_admin', 'support'],
   'drivers.review': ['super_admin'],
   'payments.refund': ['super_admin'],
@@ -54,6 +56,8 @@ export const AUDIT_ACTIONS = [
   'driver.reinstated',
   'payment.refunded',
   'trip.messages_viewed',
+  'sos.acknowledged',
+  'sos.resolved',
 ] as const
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 
@@ -62,7 +66,7 @@ export interface AuditEntry {
   id: string
   actor: { id: string; name: string | null; phone: string }
   action: AuditAction
-  targetType: 'user' | 'trip' | 'driver' | 'payment'
+  targetType: 'user' | 'trip' | 'driver' | 'payment' | 'sos'
   targetId: string
   details: Record<string, unknown>
   createdAt: string

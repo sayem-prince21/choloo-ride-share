@@ -1,6 +1,7 @@
 import {
   ApiError,
   Button,
+  SafetyActions,
   TextField,
   TripChat,
   colors,
@@ -15,6 +16,7 @@ import { useState } from 'react'
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { realtime, tripApi } from '../../shared/api'
+import { quickLocation } from '../../shared/quick-location'
 import { DriverPayment } from './DriverPayment'
 
 const CANCELLABLE: Trip['status'][] = ['accepted', 'driver_arrived']
@@ -86,6 +88,7 @@ export function DriverTripScreen({ trip, onDismiss }: { trip: Trip; onDismiss: (
           disabled={step.isPending}
         />
       )}
+      <SafetyActions trip={trip} api={tripApi} getLocation={quickLocation} />
       <DriverPayment trip={trip} />
       {finished && <Button label={t('trip.done')} onPress={onDismiss} />}
       {step.error && <Text style={styles.error}>{errorText(step.error, t)}</Text>}

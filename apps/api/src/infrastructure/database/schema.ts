@@ -15,6 +15,7 @@ import {
   LEDGER_DIRECTIONS,
   PAYMENT_METHODS,
   PAYMENT_STATUSES,
+  SOS_STATUSES,
   SAVED_PLACE_LABELS,
   TRIP_STATUSES,
   USER_ROLES,
@@ -306,6 +307,74 @@ export const tripMessages = pgTable(
     readAt: timestamp('read_at', { withTimezone: true }),
   },
   (table) => [index('trip_messages_trip_created_idx').on(table.tripId, table.createdAt)],
+)
+
+export const sosStatus = pgEnum('sos_status', SOS_STATUSES)
+
+/** People a rider or driver wants told when they press SOS or share a trip. */
+export const trustedContacts = pgTable(
+  'trusted_contacts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: varchar('name', { length: 60 }).notNull(),
+    phone: varchar('phone', { length: 11 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex('trusted_contacts_user_phone_idx').on(table.userId, table.phone)],
+)
+
+/**
+ * A link that shows a trip live to someone without the app. Only the SHA-256 of the
+ * token is stored, so a database leak doesn't hand out working links.
+ */
+export const tripShares = pgTable(
+  'trip_shares',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    tokenHash: varchar('token_hash', { length: 64 }).notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [index('trip_shares_trip_idx').on(table.tripId)],
+)
+
+/** Someone in a trip pressed SOS. Support works these from the admin safety queue. */
+export const sosAlerts = pgTable(
+  'sos_alerts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id),
+    raisedBy: uuid('raised_by')
+      .notNull()
+      .references(() => users.id),
+    location: geometry('location', { type: 'point', mode: 'xy', srid: 4326 }),
+    status: sosStatus('status').notNull().default('open'),
+    createdAt: createdAt(),
+    acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
+    acknowledgedBy: uuid('acknowledged_by').references(() => users.id),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolvedBy: uuid('resolved_by').references(() => users.id),
+    resolutionNote: text('resolution_note'),
+  },
+  (table) => [
+    index('sos_alerts_status_created_idx').on(table.status, table.createdAt),
+    // One open alert per person per trip: a panicked double tap doesn't make two.
+    uniqueIndex('sos_alerts_one_open_idx')
+      .on(table.tripId, table.raisedBy)
+      .where(sql`${table.status} <> 'resolved'`),
+  ],
 )
 
 /** One row per phone that should receive push notifications for a user. */

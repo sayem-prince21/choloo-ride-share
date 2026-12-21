@@ -85,6 +85,13 @@
       "when": 1797854850851,
       "tag": "0011_trip-messages",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797855600377,
+      "tag": "0012_safety-sos-share-contacts",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ import { AuditPage } from '../features/audit/AuditPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { RequireAdmin } from '../features/auth/RequireAdmin'
 import { RequirePermission } from '../features/auth/RequirePermission'
+import { SosPage } from '../features/safety/SosPage'
 import { TeamPage } from '../features/team/TeamPage'
 import { TripsPage } from '../features/trips/TripsPage'
 import { AppLayout } from './AppLayout'
@@ -41,6 +42,14 @@ export const router = createBrowserRouter([
         element: (
           <RequirePermission permission="drivers.view">
             <DriverDetailPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'safety',
+        element: (
+          <RequirePermission permission="safety.respond">
+            <SosPage />
           </RequirePermission>
         ),
       },

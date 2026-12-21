@@ -1,11 +1,13 @@
 import type { AdminPermission } from '@choloo/types'
-import { NavLink, Outlet } from 'react-router'
+import { Link, NavLink, Outlet } from 'react-router'
 import { useSession } from '../features/auth/session'
 import { useAdminSync, useCan } from '../features/auth/useAdmin'
+import { useOpenSos } from '../features/safety/useOpenSos'
 import { ADMIN_ROLE_LABELS } from '../shared/lib/admin-roles'
 
 const NAV_ITEMS: { to: string; label: string; permission: AdminPermission }[] = [
   { to: '/trips', label: 'Trips', permission: 'trips.view' },
+  { to: '/safety', label: 'Safety', permission: 'safety.respond' },
   { to: '/drivers', label: 'Drivers', permission: 'drivers.view' },
   { to: '/team', label: 'Team', permission: 'team.manage' },
   { to: '/audit', label: 'Audit log', permission: 'audit.view' },
@@ -15,6 +17,7 @@ export function AppLayout() {
   useAdminSync()
   const user = useSession((state) => state.session?.user)
   const signOut = useSession((state) => state.signOut)
+  const sos = useOpenSos()
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -39,6 +42,16 @@ export function AppLayout() {
           </div>
         </div>
       </header>
+      {sos.count > 0 && (
+        <Link
+          to="/safety?status=open"
+          role="alert"
+          className="block bg-red-600 px-4 py-2 text-center text-sm font-semibold text-white hover:bg-red-700"
+        >
+          {sos.count === 1 ? '1 open SOS alert' : `${sos.count} open SOS alerts`} — open the safety
+          queue now
+        </Link>
+      )}
       <main className="mx-auto max-w-6xl px-4 py-6">
         <Outlet />
       </main>
