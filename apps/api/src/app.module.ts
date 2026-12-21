@@ -22,6 +22,7 @@ import { TripsModule } from './modules/trips/trips.module.js'
 import { ChatModule } from './modules/chat/chat.module.js'
 import { SafetyModule } from './modules/safety/safety.module.js'
 import { EarningsModule } from './modules/earnings/earnings.module.js'
+import { ResilienceModule } from './infrastructure/resilience/resilience.module.js'
 import { HeatmapModule } from './modules/heatmap/heatmap.module.js'
 import { SystemModule } from './modules/system/system.module.js'
 import { SchedulingModule } from './modules/scheduling/scheduling.module.js'
@@ -37,6 +38,7 @@ import { UsersModule } from './modules/users/users.module.js'
     }),
     DatabaseModule,
     RedisModule,
+    ResilienceModule,
     OutboxModule,
     StorageModule,
     RealtimeModule,

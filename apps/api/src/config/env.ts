@@ -34,8 +34,17 @@ const EnvSchema = z
      * Needed to see the real client IP for rate limits. 0 = trust none (direct exposure).
      */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
-    /** Optional. Without it, address search uses a small built-in list of Dhaka places. */
+    /**
+     * Address search tries Google, then Barikoi, then a small built-in list of Dhaka places;
+     * a provider without a key is left out. Both keys are optional.
+     */
     GOOGLE_MAPS_API_KEY: z.string().min(1).optional(),
+    GOOGLE_PLACES_URL: z.url().default('https://places.googleapis.com/v1/places:searchText'),
+    BARIKOI_API_KEY: z.string().min(1).optional(),
+    BARIKOI_BASE_URL: z.url().default('https://barikoi.xyz'),
+    /** Outside-service circuit breakers: failures in a row that open one, and for how long. */
+    BREAKER_FAILURE_THRESHOLD: z.coerce.number().int().min(1).max(100).default(5),
+    BREAKER_OPEN_SECONDS: z.coerce.number().int().min(1).max(3600).default(30),
     /**
      * Private S3-compatible storage for driver documents. Optional in development
      * (uploads then answer 503); required in production.
@@ -115,7 +124,9 @@ const EnvSchema = z
 export type Env = z.infer<typeof EnvSchema>
 
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = EnvSchema.safeParse(raw)
+  // `KEY=` in an env file means "not set", as the .env.example files use it.
+  const cleaned = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== ''))
+  const result = EnvSchema.safeParse(cleaned)
   if (!result.success) {
     const problems = result.error.issues
       .map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`)

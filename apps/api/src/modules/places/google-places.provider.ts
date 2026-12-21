@@ -1,8 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common'
 import type { Place } from '@choloo/types'
 import type { PlaceSearchOptions, PlacesProvider } from './places-provider.js'
+import { PlacesProviderError } from './places-provider.js'
 
-const SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText'
 /** Roughly Dhaka and its surroundings: results outside are not useful for a Dhaka launch. */
 const DHAKA_BOUNDS = {
   low: { latitude: 23.65, longitude: 90.3 },
@@ -16,15 +15,18 @@ interface GooglePlace {
 }
 
 /** Places API (New) "Text Search". Only the fields we show are requested, which keeps it cheap. */
-@Injectable()
 export class GooglePlacesProvider implements PlacesProvider {
-  private readonly logger = new Logger('Places')
+  readonly name = 'google'
 
-  constructor(private readonly apiKey: string) {}
+  constructor(
+    private readonly apiKey: string,
+    private readonly searchUrl: string,
+  ) {}
 
   async search(query: string, options: PlaceSearchOptions): Promise<Place[]> {
+    let response: Response
     try {
-      const response = await fetch(SEARCH_URL, {
+      response = await fetch(this.searchUrl, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -45,12 +47,16 @@ export class GooglePlacesProvider implements PlacesProvider {
               }
             : { rectangle: DHAKA_BOUNDS },
         }),
-        signal: AbortSignal.timeout(8_000),
+        // A rider is typing: better a quick answer from the next provider than a long wait.
+        signal: AbortSignal.timeout(5_000),
       })
-      if (!response.ok) {
-        this.logger.warn(`Places search answered ${response.status}`)
-        return []
-      }
+    } catch (error) {
+      throw new PlacesProviderError(
+        `Google Places unreachable: ${error instanceof Error ? error.message : error}`,
+      )
+    }
+    if (!response.ok) throw new PlacesProviderError(`Google Places answered ${response.status}`)
+    {
       const { places = [] } = (await response.json()) as { places?: GooglePlace[] }
       return places.flatMap((place) => {
         if (!place.location) return []
@@ -66,9 +72,6 @@ export class GooglePlacesProvider implements PlacesProvider {
             ]
           : []
       })
-    } catch (error) {
-      this.logger.warn(`Places search failed: ${error instanceof Error ? error.message : error}`)
-      return []
     }
   }
 }

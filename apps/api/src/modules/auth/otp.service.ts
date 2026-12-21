@@ -46,6 +46,11 @@ export class OtpService {
     return code
   }
 
+  /** The code could not be sent: forget it and lift the cooldown so the rider can retry. */
+  async release(phone: string): Promise<void> {
+    await this.redis.del(keys.cooldown(phone), keys.code(phone))
+  }
+
   /** True only for the current, unexpired code. A correct code can be used once. */
   async verify(phone: string, code: string): Promise<boolean> {
     const stored = await this.redis.get(keys.code(phone))

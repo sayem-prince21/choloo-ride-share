@@ -129,6 +129,22 @@ the old columns in one go. That is fine only because Choloo has not launched yet
   `pg_hba.conf`, then `SELECT pg_reload_conf();`.
 - Without `DATABASE_REPLICA_URL` the API simply reads everything from the primary.
 
+## Outside services: circuit breakers and failover
+
+Every call to an outside service goes through a circuit breaker. After
+`BREAKER_FAILURE_THRESHOLD` (5) failures in a row the service is skipped for
+`BREAKER_OPEN_SECONDS` (30 s); then a single trial call decides whether it is back.
+Each API copy and worker keeps its own breakers; Admin → System → Outside services shows them
+all together.
+
+| Service            | When it is down                                                                                                                                                                                       |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Address search     | Google → Barikoi (`BARIKOI_API_KEY`) → a built-in list of Dhaka landmarks. Backup answers are cached 10 min instead of 24 h. "Nothing found" is not an outage and does not fail over.                 |
+| SMS                | Gateways are tried in order (main, then backup). If none works, sign-in answers 503 "try again in a minute" and the cooldown is lifted so the rider can retry. Real gateways come with step 1c.       |
+| bKash / SSLCommerz | Starting a payment answers 503 at once ("try later or pay cash") without calling the gateway. Confirming a payment the rider already made is never blocked by the breaker. Cash rides are unaffected. |
+| Expo push          | Jobs wait in the queue until Expo may be back, without using up their tries, so an outage of any length loses no pushes.                                                                              |
+| Read replica       | A read that hits a replica that just went down is answered by the primary, and the replica is taken out of use at once.                                                                               |
+
 ## Monthly partitions
 
 - `trip_events` and `audit_log` grow fastest, so since migration 0020 each is split into one

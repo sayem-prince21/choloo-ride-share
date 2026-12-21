@@ -93,6 +93,7 @@ export const riderStrings = {
     'pay.cashToDriver': 'চালককে {{amount}} ক্যাশ দিন',
     'pay.failedTryAgain': 'পেমেন্ট হয়নি। আবার চেষ্টা করুন।',
     'pay.orCash': 'চাইলে চালককে ক্যাশেও দিতে পারেন।',
+    'pay.providerDown': '{{method}} এখন সাড়া দিচ্ছে না। কিছুক্ষণ পরে চেষ্টা করুন, অথবা চালককে ক্যাশ দিন।',
     'trip.destinationSet': 'গন্তব্য ঠিক হয়েছে',
     'trip.pinnedPlace': 'ম্যাপে বেছে নেওয়া জায়গা',
     'trip.currentLocation': 'আপনার বর্তমান অবস্থান',
@@ -205,6 +206,8 @@ export const riderStrings = {
     'pay.cashToDriver': 'Pay the driver {{amount}} in cash',
     'pay.failedTryAgain': "The payment didn't go through. Please try again.",
     'pay.orCash': 'You can also pay the driver in cash.',
+    'pay.providerDown':
+      '{{method}} is not answering right now. Try again in a little while, or pay the driver cash.',
     'trip.destinationSet': 'Destination set',
     'trip.pinnedPlace': 'Place picked on the map',
     'trip.currentLocation': 'Your current location',

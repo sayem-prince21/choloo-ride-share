@@ -1,12 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common'
-import type { SmsSender } from './sms-sender.js'
+import type { SmsGateway } from './sms-sender.js'
 
 /**
  * Development-only sender: writes the SMS to the log instead of sending it.
  * NotificationsModule refuses to use it in production.
  */
 @Injectable()
-export class ConsoleSmsSender implements SmsSender {
+export class ConsoleSmsSender implements SmsGateway {
+  readonly name = 'console'
   private readonly logger = new Logger('SMS')
 
   async send(phone: string, message: string): Promise<void> {

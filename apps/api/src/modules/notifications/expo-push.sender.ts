@@ -1,13 +1,17 @@
 import { Injectable } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import type { Env } from '../../config/env.js'
+import { BreakerRegistry } from '../../infrastructure/resilience/breaker-registry.js'
 import { RetryablePushError } from './push-sender.js'
 import type { PushMessage, PushSender, PushTicket } from './push-sender.js'
 
 /** Sends through Expo's push service (https://docs.expo.dev/push-notifications/sending-notifications/). */
 @Injectable()
 export class ExpoPushSender implements PushSender {
-  constructor(private readonly config: ConfigService<Env, true>) {}
+  constructor(
+    private readonly config: ConfigService<Env, true>,
+    private readonly breakers: BreakerRegistry,
+  ) {}
 
   async send(messages: PushMessage[]): Promise<PushTicket[]> {
     const body = messages.map((message) => ({
@@ -47,7 +51,24 @@ export class ExpoPushSender implements PushSender {
     return failed
   }
 
+  /**
+   * While Expo keeps failing, jobs stop calling it and wait in the queue until it may be
+   * back (PushWorker), instead of each one spending 10 s on a timeout.
+   */
   private async post(url: string, body: unknown): Promise<unknown> {
+    const breaker = this.breakers.get('push:expo', {
+      failureThreshold: this.config.get('BREAKER_FAILURE_THRESHOLD', { infer: true }),
+      openMs: this.config.get('BREAKER_OPEN_SECONDS', { infer: true }) * 1000,
+    })
+    // Only Expo trouble counts; a request Expo refuses as malformed is our bug, not theirs.
+    // While open this throws CircuitOpenError, which the worker turns into a delay.
+    return breaker.run(
+      () => this.postOnce(url, body),
+      (error) => error instanceof RetryablePushError,
+    )
+  }
+
+  private async postOnce(url: string, body: unknown): Promise<unknown> {
     const token = this.config.get('EXPO_ACCESS_TOKEN', { infer: true })
     let response: Response
     try {

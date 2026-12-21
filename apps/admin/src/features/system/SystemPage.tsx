@@ -62,6 +62,26 @@ export function SystemPage() {
               {s.pushQueue.failed} failed
             </p>
           </Card>
+          <Card title="Outside services" warn={s.breakers.some((b) => b.state !== 'closed')}>
+            {s.breakers.length === 0 ? (
+              <p className="text-slate-500">Not used yet since the last restart.</p>
+            ) : (
+              s.breakers.map((b) => (
+                <p key={b.name} className={b.state === 'closed' ? '' : 'text-red-600'}>
+                  {b.name}:{' '}
+                  {b.state === 'closed'
+                    ? 'working'
+                    : b.state === 'open'
+                      ? 'down, skipped'
+                      : 'trying again'}
+                  {b.openIn > 0 && ` (${b.openIn} of ${b.processes} processes)`}
+                  {b.state !== 'closed' && b.lastError && (
+                    <span className="block text-xs text-slate-500">{b.lastError}</span>
+                  )}
+                </p>
+              ))
+            )}
+          </Card>
           <Card
             title="Log partitions"
             warn={s.partitions.some((p) => p.monthsAhead < 1 || p.defaultRows > 0)}

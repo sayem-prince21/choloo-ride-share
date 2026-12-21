@@ -2,7 +2,7 @@ import { hostname } from 'node:os'
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import { UnrecoverableError, Worker } from 'bullmq'
+import { DelayedError, UnrecoverableError, Worker } from 'bullmq'
 import type { Job, Queue } from 'bullmq'
 import { inArray } from 'drizzle-orm'
 import type { Env } from '../../config/env.js'
@@ -13,6 +13,7 @@ import { REDIS } from '../../infrastructure/redis/redis.module.js'
 import type { Redis } from 'ioredis'
 import { PUSH_JOB_OPTIONS, PUSH_QUEUE, PUSH_QUEUE_NAME, bullConnection } from './push-queue.js'
 import type { PushJob } from './push-queue.js'
+import { CircuitOpenError } from '../../infrastructure/resilience/circuit-breaker.js'
 import { PUSH_SENDER, RetryablePushError } from './push-sender.js'
 import type { PushMessage, PushSender } from './push-sender.js'
 
@@ -45,7 +46,7 @@ export class PushWorker implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     if (!this.config.get('PUSH_WORKER_ENABLED', { infer: true })) return
-    this.worker = new Worker(PUSH_QUEUE_NAME, (job) => this.process(job as Job), {
+    this.worker = new Worker(PUSH_QUEUE_NAME, (job, token) => this.process(job as Job, token), {
       connection: bullConnection(this.config.get('REDIS_URL', { infer: true })),
       concurrency: 5,
     })
@@ -73,12 +74,18 @@ export class PushWorker implements OnModuleInit, OnModuleDestroy {
     await this.redis.del(`${HEARTBEAT_PREFIX}${this.workerId}`).catch(() => undefined)
   }
 
-  private async process(job: Job): Promise<void> {
+  private async process(job: Job, token?: string): Promise<void> {
     const typed = { name: job.name, data: job.data } as PushJob
     try {
       if (typed.name === 'send') await this.send(typed.data.messages)
       else await this.checkReceipts(typed.data.tickets)
     } catch (error) {
+      // Expo has been failing and was not called: wait until it may be back, without
+      // using up one of the job's tries, so an outage of any length loses no pushes.
+      if (error instanceof CircuitOpenError && token) {
+        await job.moveToDelayed(Date.now() + Math.max(error.retryInMs, 1000), token)
+        throw new DelayedError()
+      }
       // Only provider trouble is worth retrying; a bad request would fail the same way again.
       if (error instanceof RetryablePushError) throw error
       throw new UnrecoverableError(error instanceof Error ? error.message : String(error))

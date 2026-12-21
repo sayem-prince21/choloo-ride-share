@@ -13,6 +13,7 @@ import type { AuthUser } from '../auth/auth.types.js'
 import { PUSH_QUEUE } from '../notifications/push-queue.js'
 import { HEARTBEAT_PREFIX } from '../notifications/push.worker.js'
 import { PARTITIONED_TABLES } from './maintenance.worker.js'
+import { BreakerRegistry } from '../../infrastructure/resilience/breaker-registry.js'
 
 /** Background work an operator can see and fix: the push queue and the outbox. */
 @Injectable()
@@ -24,6 +25,7 @@ export class SystemService {
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
     private readonly replica: ReplicaRouter,
+    private readonly breakerRegistry: BreakerRegistry,
   ) {}
 
   async status(): Promise<SystemStatus> {
@@ -54,6 +56,7 @@ export class SystemService {
       },
       workers: await this.workers(),
       replica: this.replica.state,
+      breakers: await this.breakers(),
       partitions: await this.partitions(),
       outbox: {
         pending: outbox?.pending ?? 0,
@@ -159,6 +162,33 @@ export class SystemService {
       )
     })
     this.outbox.nudge()
+  }
+
+  /** Merges every process's breakers by name; the worst state wins. */
+  private async breakers(): Promise<SystemStatus['breakers']> {
+    const rank = { closed: 0, half_open: 1, open: 2 } as const
+    const merged = new Map<string, SystemStatus['breakers'][number]>()
+    for (const { breakers } of await this.breakerRegistry.cluster()) {
+      for (const b of breakers) {
+        const row = merged.get(b.name) ?? {
+          name: b.name,
+          state: 'closed' as const,
+          processes: 0,
+          openIn: 0,
+          lastError: null,
+          lastErrorAt: null,
+        }
+        row.processes += 1
+        if (b.state !== 'closed') row.openIn += 1
+        if (rank[b.state] > rank[row.state]) row.state = b.state
+        if (b.lastErrorAt && (!row.lastErrorAt || b.lastErrorAt > Date.parse(row.lastErrorAt))) {
+          row.lastError = b.lastError
+          row.lastErrorAt = new Date(b.lastErrorAt).toISOString()
+        }
+        merged.set(b.name, row)
+      }
+    }
+    return [...merged.values()].sort((a, b) => a.name.localeCompare(b.name))
   }
 
   /** Months of partitions ready ahead, and rows that landed in the catch-all partition. */

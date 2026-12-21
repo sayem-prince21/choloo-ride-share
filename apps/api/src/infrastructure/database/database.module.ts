@@ -23,6 +23,22 @@ const REPLICA_POOL = Symbol('REPLICA_POOL')
 
 const CHECK_EVERY_MS = 5_000
 
+/**
+ * Errors that mean "the replica itself is gone" (down, restarting, unreachable), as opposed
+ * to a problem with the query. Codes: Postgres SQLSTATE class 08 and 57P0x, Node net errors.
+ */
+export function isConnectionError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code
+  if (typeof code === 'string' && (code.startsWith('08') || /^57P0[1-3]$/.test(code))) return true
+  if (
+    typeof code === 'string' &&
+    ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE'].includes(code)
+  )
+    return true
+  const message = error instanceof Error ? error.message : ''
+  return /Connection terminated|timeout exceeded when trying to connect/i.test(message)
+}
+
 /** Whether the replica is up and close enough behind the primary to read from. */
 @Injectable()
 export class ReplicaRouter implements OnModuleInit, OnApplicationShutdown {
@@ -36,8 +52,37 @@ export class ReplicaRouter implements OnModuleInit, OnApplicationShutdown {
     @Inject(DATABASE) private readonly primary: Database,
     @Inject(REPLICA_POOL) private readonly replicaPool: Pool | null,
     private readonly config: ConfigService<Env, true>,
+    @Inject(PG_POOL) primaryPool: Pool,
   ) {
-    if (replicaPool) this.replica = drizzle(replicaPool, { schema })
+    if (!replicaPool) return
+    // Failover inside a request: the health check runs every 5 s, so a read can still reach
+    // a replica that just went down. Such a read is answered by the primary instead of
+    // failing, and the replica is taken out of use at once.
+    const replicaQuery = replicaPool.query.bind(replicaPool) as (
+      ...args: unknown[]
+    ) => Promise<unknown>
+    const primaryQuery = primaryPool.query.bind(primaryPool) as (
+      ...args: unknown[]
+    ) => Promise<unknown>
+    ;(replicaPool as unknown as { query: unknown }).query = async (...args: unknown[]) => {
+      try {
+        return await replicaQuery(...args)
+      } catch (error) {
+        if (!isConnectionError(error)) throw error
+        this.markDown(error)
+        return primaryQuery(...args)
+      }
+    }
+    this.replica = drizzle(replicaPool, { schema })
+  }
+
+  private markDown(error: unknown): void {
+    if (!this.healthy) return
+    this.healthy = false
+    this.lag = null
+    this.logger.warn(
+      `Replica failed a read, reading from the primary: ${error instanceof Error ? error.message : error}`,
+    )
   }
 
   /** The database to read from right now. */

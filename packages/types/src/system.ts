@@ -5,6 +5,18 @@ export interface SystemStatus {
   workers: { id: string; lastSeen: string }[]
   /** Monthly partitions of the big log tables: months ready ahead, rows that missed them. */
   partitions: { table: string; monthsAhead: number; defaultRows: number }[]
+  /**
+   * Outside services (SMS, maps, payments, push) by circuit breaker, across every API copy
+   * and worker. `state` is the worst one seen; `openIn` says on how many processes.
+   */
+  breakers: {
+    name: string
+    state: 'closed' | 'open' | 'half_open'
+    processes: number
+    openIn: number
+    lastError: string | null
+    lastErrorAt: string | null
+  }[]
   /** Read replica: is one set up, is it being used, how far behind is it. */
   replica: { configured: boolean; healthy: boolean; lagSeconds: number | null }
   outbox: {

@@ -6,10 +6,16 @@ import { DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
 import { savedPlaces } from '../../infrastructure/database/schema.js'
 import { REDIS } from '../../infrastructure/redis/redis.module.js'
-import { PLACES_PROVIDER } from './places-provider.js'
+import { ConfigService } from '@nestjs/config'
+import type { Env } from '../../config/env.js'
+import { BreakerRegistry } from '../../infrastructure/resilience/breaker-registry.js'
+import { failover } from '../../infrastructure/resilience/failover.js'
+import { PLACES_PROVIDERS } from './places-provider.js'
 import type { PlacesProvider } from './places-provider.js'
 
 const SEARCH_CACHE_SECONDS = 24 * 3600
+/** Answers from a backup are cached briefly, so the better provider is used once it's back. */
+const BACKUP_CACHE_SECONDS = 10 * 60
 const MAX_OTHER_PLACES = 10
 
 type SavedPlaceRow = typeof savedPlaces.$inferSelect
@@ -19,7 +25,9 @@ export class PlacesService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(REDIS) private readonly redis: Redis,
-    @Inject(PLACES_PROVIDER) private readonly provider: PlacesProvider,
+    @Inject(PLACES_PROVIDERS) private readonly providers: PlacesProvider[],
+    private readonly breakers: BreakerRegistry,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   /**
@@ -34,9 +42,27 @@ export class PlacesService {
     const cached = await this.redis.get(key)
     if (cached) return JSON.parse(cached) as Place[]
 
-    const results = await this.provider.search(q, { near })
+    const breakerOptions = {
+      failureThreshold: this.config.get('BREAKER_FAILURE_THRESHOLD', { infer: true }),
+      openMs: this.config.get('BREAKER_OPEN_SECONDS', { infer: true }) * 1000,
+    }
+    const last = this.providers.length - 1
+    // Failover: a provider that errors (or whose circuit is open) hands over to the next.
+    const { value: results, provider } = await failover(
+      this.providers.map((p, i) => ({
+        name: p.name,
+        breaker: i === last ? undefined : this.breakers.get(`places:${p.name}`, breakerOptions),
+        run: () => p.search(q, { near }),
+      })),
+    )
     if (results.length > 0) {
-      await this.redis.set(key, JSON.stringify(results), 'EX', SEARCH_CACHE_SECONDS)
+      const primary = provider === this.providers[0]?.name
+      await this.redis.set(
+        key,
+        JSON.stringify(results),
+        'EX',
+        primary ? SEARCH_CACHE_SECONDS : BACKUP_CACHE_SECONDS,
+      )
     }
     return results
   }

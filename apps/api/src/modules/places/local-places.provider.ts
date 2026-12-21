@@ -26,8 +26,11 @@ const LANDMARKS: Place[] = [
   { address: 'University of Dhaka, Dhaka', lat: 23.734, lng: 90.3927 },
 ]
 
+/** Last resort: never down, but only knows a few landmarks. */
 @Injectable()
 export class LocalPlacesProvider implements PlacesProvider {
+  readonly name = 'built-in'
+
   async search(query: string, _options: PlaceSearchOptions): Promise<Place[]> {
     const needle = query.trim().toLowerCase()
     return LANDMARKS.filter((place) => place.address.toLowerCase().includes(needle)).slice(0, 8)

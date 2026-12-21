@@ -26,6 +26,11 @@ import { refundPostings, tripPaymentPostings } from './domain/postings.js'
 import { LedgerService } from './ledger.service.js'
 import { BkashProvider } from './providers/bkash.provider.js'
 import { ProviderError } from './providers/payment-provider.js'
+import { BreakerRegistry } from '../../infrastructure/resilience/breaker-registry.js'
+import { CircuitOpenError } from '../../infrastructure/resilience/circuit-breaker.js'
+import type { CircuitBreaker } from '../../infrastructure/resilience/circuit-breaker.js'
+
+const GATEWAY_DOWN = 'The payment service is not answering; try again later or pay cash'
 import type { PaymentProvider } from './providers/payment-provider.js'
 import { SslcommerzProvider } from './providers/sslcommerz.provider.js'
 
@@ -58,7 +63,19 @@ export class PaymentsService implements OnModuleInit {
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
     private readonly trips: TripsService,
+    private readonly breakers: BreakerRegistry,
   ) {}
+
+  /**
+   * One breaker per gateway. Only starting a payment and refunds go through it: confirming
+   * a payment the rider already made (bKash execute, SSLCommerz validation) is always tried.
+   */
+  private breakerFor(provider: PaymentProvider): CircuitBreaker {
+    return this.breakers.get(`payment:${provider.name}`, {
+      failureThreshold: this.config.get('BREAKER_FAILURE_THRESHOLD', { infer: true }),
+      openMs: this.config.get('BREAKER_OPEN_SECONDS', { infer: true }) * 1000,
+    })
+  }
 
   onModuleInit(): void {
     this.outbox.register<{ tripId: string }>('trip.completed', (event) =>
@@ -179,6 +196,9 @@ export class PaymentsService implements OnModuleInit {
     if (await this.settledPayment(tripId)) throw new ConflictException('This trip is already paid')
     const due = amountDue(trip)
     if (due === 0) throw new ConflictException('Promo and credit already paid for this trip')
+    // The gateway has been failing: say so at once instead of making the rider wait.
+    const breaker = this.breakerFor(provider)
+    if (!breaker.available) throw new ServiceUnavailableException(GATEWAY_DOWN)
 
     const [payer] = await this.db
       .select({ phone: users.phone })
@@ -203,11 +223,13 @@ export class PaymentsService implements OnModuleInit {
     })
 
     try {
-      const checkout = await provider.createCheckout({
-        paymentId,
-        amountPoisha: due,
-        payerPhone: payer?.phone ?? '',
-      })
+      const checkout = await breaker.run(() =>
+        provider.createCheckout({
+          paymentId,
+          amountPoisha: due,
+          payerPhone: payer?.phone ?? '',
+        }),
+      )
       await this.db
         .update(payments)
         .set({ providerRef: checkout.providerRef, updatedAt: new Date() })
@@ -215,10 +237,8 @@ export class PaymentsService implements OnModuleInit {
       return { paymentId, redirectUrl: checkout.redirectUrl }
     } catch (error) {
       await this.fail(paymentId, error instanceof Error ? error.message : String(error))
-      if (error instanceof ProviderError) {
-        throw new ServiceUnavailableException(
-          'The payment service is not answering; try again or pay cash',
-        )
+      if (error instanceof ProviderError || error instanceof CircuitOpenError) {
+        throw new ServiceUnavailableException(GATEWAY_DOWN)
       }
       throw error
     }
@@ -402,13 +422,15 @@ export class PaymentsService implements OnModuleInit {
     if (!provider) throw new ServiceUnavailableException('This payment provider is not configured')
     let providerRef: string
     try {
-      providerRef = await provider.refund({
-        refundId,
-        amountPoisha: input.amountPoisha,
-        reason: input.reason,
-        providerRef: payment.providerRef ?? '',
-        providerMeta: payment.providerMeta,
-      })
+      providerRef = await this.breakerFor(provider).run(() =>
+        provider.refund({
+          refundId,
+          amountPoisha: input.amountPoisha,
+          reason: input.reason,
+          providerRef: payment.providerRef ?? '',
+          providerMeta: payment.providerMeta,
+        }),
+      )
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       await this.db

@@ -65,7 +65,11 @@ export function PaymentStatus({ trip }: { trip: Trip }) {
       {payment?.status === 'failed' && <Text style={styles.error}>{t('pay.failedTryAgain')}</Text>}
       {pay.error && (
         <Text style={styles.error}>
-          {pay.error instanceof ApiError ? pay.error.message : t('error.generic')}
+          {pay.error instanceof ApiError && pay.error.status === 503
+            ? t('pay.providerDown', { method: t(`pay.${method}`) })
+            : pay.error instanceof ApiError
+              ? pay.error.message
+              : t('error.generic')}
         </Text>
       )}
       <Button

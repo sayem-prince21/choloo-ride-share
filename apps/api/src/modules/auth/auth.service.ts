@@ -1,7 +1,12 @@
-import { Inject, Injectable, UnauthorizedException } from '@nestjs/common'
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import type { AuthSession, User } from '@choloo/types'
-import { SMS_SENDER } from '../notifications/sms-sender.js'
+import { SMS_SENDER, SmsUnavailableError } from '../notifications/sms-sender.js'
 import type { SmsSender } from '../notifications/sms-sender.js'
 import { UsersService } from '../users/users.service.js'
 import type { JwtPayload } from './auth.types.js'
@@ -20,7 +25,15 @@ export class AuthService {
 
   async requestOtp(phone: string): Promise<void> {
     const code = await this.otp.issue(phone)
-    await this.sms.send(phone, `Your Choloo code is ${code}. It expires in 5 minutes.`)
+    try {
+      await this.sms.send(phone, `Your Choloo code is ${code}. It expires in 5 minutes.`)
+    } catch (error) {
+      await this.otp.release(phone)
+      if (error instanceof SmsUnavailableError) {
+        throw new ServiceUnavailableException('We could not send the SMS. Try again in a minute.')
+      }
+      throw error
+    }
   }
 
   async verifyOtp(phone: string, code: string): Promise<AuthSession> {
