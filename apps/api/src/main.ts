@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core'
 import helmet from 'helmet'
 import { Logger } from 'nestjs-pino'
 import { AppModule } from './app.module.js'
+import { MetricsService } from './infrastructure/metrics/metrics.service.js'
 import { RealtimeService } from './modules/realtime/realtime.service.js'
 import type { Env } from './config/env.js'
 
@@ -13,6 +14,7 @@ async function bootstrap(): Promise<void> {
 
   app.useLogger(app.get(Logger))
   app.setGlobalPrefix('api/v1')
+  app.use(app.get(MetricsService).httpMiddleware())
   // Security headers (HSTS, no MIME sniffing, no framing, …).
   app.use(helmet())
   app.enableCors({ origin: config.get('CORS_ORIGINS', { infer: true }) })

@@ -1,0 +1,93 @@
+# Alert rules. Open Prometheus (see docs/deployment.md, "Monitoring") → Alerts to see them.
+# To get them by email/Telegram/Slack, add Alertmanager with your own receiver.
+groups:
+  - name: choloo
+    rules:
+      - alert: ApiCopyDown
+        expr: up{job=~"api|worker"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: '{{ $labels.instance }} ({{ $labels.job }}) is not answering'
+
+      - alert: HighServerErrorRate
+        expr: |
+          sum(rate(http_request_duration_seconds_count{status_code=~"5.."}[5m]))
+            / sum(rate(http_request_duration_seconds_count[5m])) > 0.02
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: 'More than 2% of API requests fail with 5xx'
+
+      - alert: SlowApi
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: '95% of API requests take longer than 1 s'
+
+      - alert: SosNotHandled
+        expr: max(choloo_sos_open) > 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: 'An SOS alert has been open for 2 minutes: check Admin → SOS now'
+
+      - alert: OutboxStuck
+        expr: max(choloo_outbox_oldest_pending_seconds) > 120
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: 'Outbox events wait over 2 minutes: ride updates and pushes are not going out'
+
+      - alert: OutboxDeadLetters
+        expr: max(choloo_outbox_events{state="dead"}) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: 'Outbox events gave up after 10 tries: see Admin → System'
+
+      - alert: PushJobsFailed
+        expr: max(choloo_push_queue_jobs{state="failed"}) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Push notification jobs failed for good: see Admin → System'
+
+      - alert: PushBacklog
+        expr: max(choloo_push_queue_jobs{state="waiting"}) > 500
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Over 500 push jobs waiting: is the worker running?'
+
+      - alert: OutsideServiceDown
+        expr: max by (name) (choloo_breaker_open) == 1
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $labels.name }} has been failing for 5 minutes (calls are skipped)'
+
+      - alert: ReplicaNotUsed
+        expr: min(choloo_replica_healthy{job="api"}) == 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: 'The read replica is down or too far behind; all reads go to the primary'
+
+      - alert: NoRidesCompleted
+        # Daytime in Dhaka only (06:00–23:59, UTC+6): at night few rides is normal.
+        expr: |
+          sum(increase(choloo_trip_transitions_total{status="completed"}[30m])) == 0
+            and on() (hour() >= 0 and hour() < 18)
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: 'No ride completed in 30 minutes during the day'
+
+      - alert: ApiMemoryHigh
+        expr: process_resident_memory_bytes{job=~"api|worker"} > 900e6
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: '{{ $labels.instance }} uses over 900 MB of memory'

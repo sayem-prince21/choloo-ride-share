@@ -42,6 +42,17 @@ const EnvSchema = z
     GOOGLE_PLACES_URL: z.url().default('https://places.googleapis.com/v1/places:searchText'),
     BARIKOI_API_KEY: z.string().min(1).optional(),
     BARIKOI_BASE_URL: z.url().default('https://barikoi.xyz'),
+    /** Prometheus metrics port, private network only (not behind Nginx). 0 turns it off. */
+    METRICS_PORT: z.coerce.number().int().min(0).max(65535).default(9464),
+    /**
+     * Read by src/telemetry.ts before the app starts (listed here to be validated):
+     * traces go to this OTLP/HTTP collector when set; errors go to Sentry when SENTRY_DSN is set.
+     */
+    OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
+    OTEL_SERVICE_NAME: z.string().min(1).optional(),
+    SENTRY_DSN: z.url().optional(),
+    SENTRY_ENVIRONMENT: z.string().min(1).optional(),
+    SENTRY_RELEASE: z.string().min(1).optional(),
     /** Outside-service circuit breakers: failures in a row that open one, and for how long. */
     BREAKER_FAILURE_THRESHOLD: z.coerce.number().int().min(1).max(100).default(5),
     BREAKER_OPEN_SECONDS: z.coerce.number().int().min(1).max(3600).default(30),

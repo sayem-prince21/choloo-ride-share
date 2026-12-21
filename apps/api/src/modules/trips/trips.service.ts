@@ -1,3 +1,4 @@
+import { MetricsService } from '../../infrastructure/metrics/metrics.service.js'
 import { randomInt, timingSafeEqual } from 'node:crypto'
 import type { OnModuleInit } from '@nestjs/common'
 import {
@@ -96,6 +97,7 @@ export class TripsService implements OnModuleInit {
     private readonly quests: QuestsService,
     /** History and admin lists may be a few seconds old: read them from the replica. */
     @Inject(READ_DATABASE) private readonly reader: Database,
+    private readonly metrics: MetricsService,
   ) {}
 
   onModuleInit(): void {
@@ -181,6 +183,7 @@ export class TripsService implements OnModuleInit {
       })
 
     this.outbox.nudge()
+    this.metrics.tripsRequested.inc({ vehicle_type: row.vehicleType })
     const [trip] = await this.hydrate([row])
     if (!trip) throw new Error('Trip vanished after creation')
     return trip
@@ -478,6 +481,7 @@ export class TripsService implements OnModuleInit {
 
     if (!updated) throw new ConflictException('The trip changed meanwhile; refresh and try again')
     this.outbox.nudge()
+    this.metrics.tripTransitions.inc({ status: to })
     const [trip] = await this.hydrate([updated])
     if (!trip) throw new Error('Trip vanished after update')
     return trip

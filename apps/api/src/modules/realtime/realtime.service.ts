@@ -33,6 +33,11 @@ export class RealtimeService implements OnApplicationShutdown {
     @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
+  /** Open socket connections on this process (0 in the worker). */
+  get connections(): number {
+    return this.io?.engine.clientsCount ?? 0
+  }
+
   attach(httpServer: HttpServer): void {
     this.subscriber = this.redis.duplicate()
     this.io = new Server(httpServer, {

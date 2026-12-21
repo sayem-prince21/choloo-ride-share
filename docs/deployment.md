@@ -145,6 +145,33 @@ all together.
 | Expo push          | Jobs wait in the queue until Expo may be back, without using up their tries, so an outage of any length loses no pushes.                                                                              |
 | Read replica       | A read that hits a replica that just went down is answered by the primary, and the replica is taken out of use at once.                                                                               |
 
+## Monitoring
+
+- **Metrics (Prometheus).** Every API copy and the worker serve `/metrics` on port 9464,
+  on the private network only (Nginx never routes it). The `prometheus` service scrapes them
+  every 15 s and keeps 30 days. Open it through an SSH tunnel:
+  `ssh -L 9090:localhost:9090 <server>`, then http://localhost:9090.
+  - What is measured: request time by route and status, rides booked and status changes,
+    open SOS alerts, outbox backlog and dead letters, push queue, which outside services
+    are being skipped, replica health and lag, socket connections, memory/CPU/event loop.
+  - Alert rules (`infra/deploy/prometheus/alerts.yml`) include: an API copy down, over 2%
+    5xx, slow API, **an SOS open for 2 minutes**, a stuck outbox, a provider failing for
+    5 minutes, no ride completed for 30 minutes in the daytime. They show under Alerts in
+    Prometheus; to be called or messaged, add Alertmanager with your own receiver
+    (email, Telegram, Slack).
+- **Traces (OpenTelemetry).** Set `OTEL_EXPORTER_OTLP_ENDPOINT` (and
+  `OTEL_EXPORTER_OTLP_HEADERS` if the backend needs a key) to send traces: each request
+  with its database and Redis calls, and each outbox event and push job. Log lines carry
+  `trace_id`, so a log leads to its trace. Phone numbers, codes and SQL values are not
+  recorded (Redis keys are cut to their family, e.g. `otp:…`). Sample in production
+  (`OTEL_TRACES_SAMPLER=parentbased_traceidratio`, `OTEL_TRACES_SAMPLER_ARG=0.1`).
+- **Errors (Sentry).** Set `SENTRY_DSN` to receive crashes, unexpected 500s, outbox events
+  that gave up and push jobs that gave up, with route and ids. Request bodies, headers,
+  cookies, query strings and users are never sent. 4xx and the deliberate 503s during a
+  provider outage are not reported.
+- Telemetry is loaded before the app (`node --import ./dist/telemetry.js`); the Dockerfile
+  and the worker command already do this. With none of the variables set it does nothing.
+
 ## Monthly partitions
 
 - `trip_events` and `audit_log` grow fastest, so since migration 0020 each is split into one

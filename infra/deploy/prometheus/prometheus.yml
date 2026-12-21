@@ -1,0 +1,19 @@
+# Prometheus for the production compose file. It scrapes every API copy and the worker on the
+# private `data` network (port 9464, METRICS_PORT); nothing here is reachable from outside.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: api
+    static_configs:
+      - targets: ['api-1:9464', 'api-2:9464', 'api-3:9464']
+  - job_name: worker
+    static_configs:
+      - targets: ['worker:9464']
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

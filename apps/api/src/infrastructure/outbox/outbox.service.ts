@@ -1,3 +1,5 @@
+import { withSpan } from '../monitoring/with-span.js'
+import { reportError } from '../monitoring/report-error.js'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import type { OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
@@ -136,12 +138,14 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
         const handler = this.handlers.get(row.topic)
         try {
           if (!handler) throw new Error(`No handler for topic "${row.topic}"`)
-          await handler({
-            id: row.id,
-            topic: row.topic,
-            aggregateId: row.aggregateId,
-            payload: row.payload,
-          })
+          await withSpan(`outbox ${row.topic}`, { 'outbox.event_id': row.id }, () =>
+            handler({
+              id: row.id,
+              topic: row.topic,
+              aggregateId: row.aggregateId,
+              payload: row.payload,
+            }),
+          )
           await tx
             .update(outboxEvents)
             .set({ publishedAt: new Date() })
@@ -158,6 +162,9 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
           this.logger[level](
             `Event ${row.id} (${row.topic}) failed, attempt ${attempts}: ${message}`,
           )
+          // A dead letter needs a person (Admin → System); earlier failures may still heal.
+          if (attempts >= MAX_ATTEMPTS)
+            reportError(error, { outbox_topic: row.topic, outbox_event: String(row.id) })
         }
       }
       return due.length

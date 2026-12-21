@@ -57,11 +57,12 @@ services:
   # (edge network) to reach Expo. Add worker-2 the same way if one isn't enough.
   worker:
     <<: *api
-    command: ['node', 'dist/worker.js']
+    command: ['node', '--enable-source-maps', '--import', './dist/telemetry.js', 'dist/worker.js']
     environment:
       <<: *env
       PUSH_WORKER_ENABLED: 'true'
       OUTBOX_RELAY_ENABLED: 'false'
+      OTEL_SERVICE_NAME: choloo-worker
 
   # Runs once per deploy, before the API copies start.
   migrate:
@@ -132,14 +133,35 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
     networks: [data]
 
+  # Metrics and alerts. The UI is published on the server's localhost only: open it through
+  # an SSH tunnel (ssh -L 9090:localhost:9090 server), never on the internet.
+  prometheus:
+    image: prom/prometheus:v3.13.3
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - '127.0.0.1:9090:9090'
+    networks: [data, ops]
+    security_opt: ['no-new-privileges:true']
+
 networks:
   # Public side: only the edge publishes a port.
   edge:
   # Private side: no published ports, no route in from the outside.
   data:
     internal: true
+  # Only for publishing Prometheus on the server's localhost (internal networks can't).
+  ops:
 
 volumes:
   postgres-data:
   postgres-replica-data:
   redis-data:
+  prometheus-data:

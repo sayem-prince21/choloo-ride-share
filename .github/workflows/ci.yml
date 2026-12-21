@@ -68,3 +68,12 @@ jobs:
           cp infra/deploy/env.production.example infra/deploy/.env.production &&
           POSTGRES_PASSWORD=x REDIS_PASSWORD=y REPLICATION_PASSWORD=z docker compose
           -f infra/deploy/docker-compose.prod.yml config --quiet
+      - name: Prometheus config and alert rules are valid
+        run: >-
+          docker run --rm -v "$PWD/infra/deploy/prometheus:/etc/prometheus:ro"
+          --entrypoint promtool prom/prometheus:v3.13.3
+          check config /etc/prometheus/prometheus.yml
+      - name: API image starts with telemetry loaded
+        run: >-
+          docker run --rm --entrypoint node choloo-api
+          --import ./dist/telemetry.js -e "console.log('telemetry preload ok')"

@@ -22,6 +22,9 @@ import { TripsModule } from './modules/trips/trips.module.js'
 import { ChatModule } from './modules/chat/chat.module.js'
 import { SafetyModule } from './modules/safety/safety.module.js'
 import { EarningsModule } from './modules/earnings/earnings.module.js'
+import { APP_FILTER } from '@nestjs/core'
+import { SentryExceptionFilter } from './infrastructure/monitoring/sentry-exception.filter.js'
+import { MetricsModule } from './infrastructure/metrics/metrics.module.js'
 import { ResilienceModule } from './infrastructure/resilience/resilience.module.js'
 import { HeatmapModule } from './modules/heatmap/heatmap.module.js'
 import { SystemModule } from './modules/system/system.module.js'
@@ -39,6 +42,7 @@ import { UsersModule } from './modules/users/users.module.js'
     DatabaseModule,
     RedisModule,
     ResilienceModule,
+    MetricsModule,
     OutboxModule,
     StorageModule,
     RealtimeModule,
@@ -65,5 +69,6 @@ import { UsersModule } from './modules/users/users.module.js'
     KycModule,
     PaymentsModule,
   ],
+  providers: [{ provide: APP_FILTER, useClass: SentryExceptionFilter }],
 })
 export class AppModule {}

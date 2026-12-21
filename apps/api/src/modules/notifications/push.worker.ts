@@ -1,3 +1,5 @@
+import { withSpan } from '../../infrastructure/monitoring/with-span.js'
+import { reportError } from '../../infrastructure/monitoring/report-error.js'
 import { hostname } from 'node:os'
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import { Inject, Injectable, Logger } from '@nestjs/common'
@@ -64,6 +66,7 @@ export class PushWorker implements OnModuleInit, OnModuleDestroy {
     this.worker.on('failed', (job, error) => {
       if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
         this.logger.error(`Push job ${job.id} (${job.name}) gave up: ${error.message}`)
+        reportError(error, { push_job: job.name, job_id: String(job.id) })
       }
     })
   }
@@ -77,8 +80,11 @@ export class PushWorker implements OnModuleInit, OnModuleDestroy {
   private async process(job: Job, token?: string): Promise<void> {
     const typed = { name: job.name, data: job.data } as PushJob
     try {
-      if (typed.name === 'send') await this.send(typed.data.messages)
-      else await this.checkReceipts(typed.data.tickets)
+      await withSpan(`push ${typed.name}`, { 'job.id': String(job.id) }, () =>
+        typed.name === 'send'
+          ? this.send(typed.data.messages)
+          : this.checkReceipts(typed.data.tickets),
+      )
     } catch (error) {
       // Expo has been failing and was not called: wait until it may be back, without
       // using up one of the job's tries, so an outage of any length loses no pushes.

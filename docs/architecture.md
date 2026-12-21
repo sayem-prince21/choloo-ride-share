@@ -383,6 +383,9 @@ Production layout, load balancing and scaling are in [deployment.md](deployment.
 - **Live locations in Redis, not PostgreSQL.** A ping every 4 seconds from every driver would
   swamp the database, and an old position is worthless.
 - **Money in integer poisha.** Floating-point taka cannot add up exactly.
+- **Metrics on a separate port, telemetry opt-in.** `/metrics` never shares the public port,
+  so it can't leak through Nginx. Traces and Sentry are off until their variables are set,
+  and both are configured to drop personal data (phones, codes, tokens) by default.
 - **Circuit breakers per process, not shared.** Each API copy and worker decides on its own
   whether a provider is down; no Redis round trip on every call. A dead provider costs each
   process only a few failed calls before it is skipped. State is published to Redis only for
