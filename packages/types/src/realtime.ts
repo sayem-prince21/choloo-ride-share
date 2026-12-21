@@ -21,6 +21,8 @@ export const REALTIME_EVENTS = {
   tripMessage: 'trip:message',
   /** The other person read your messages (payload: MessagesRead). */
   messagesRead: 'trip:messages-read',
+  /** Support answered or changed one of your tickets (payload: { ticketId }). */
+  ticketUpdated: 'ticket:updated',
 } as const
 
 export interface TripOffer {

@@ -1,5 +1,7 @@
 import type {
   AddTrustedContactInput,
+  CreateTicketInput,
+  Ticket,
   DriverStats,
   RaiseSosInput,
   SosReceipt,
@@ -58,6 +60,13 @@ export function createTripApi(http: Http) {
     addContact: (input: AddTrustedContactInput) =>
       post<TrustedContact>('/me/trusted-contacts', input),
     removeContact: (id: string) => http<void>(`/me/trusted-contacts/${id}`, { method: 'DELETE' }),
+    // Help (tickets)
+    tickets: () => http<Ticket[]>('/tickets'),
+    ticket: (id: string) => http<Ticket>(`/tickets/${id}`),
+    createTicket: (input: CreateTicketInput, idempotencyKey: string) =>
+      post<Ticket>('/tickets', input, { 'Idempotency-Key': idempotencyKey }),
+    replyTicket: (id: string, body: string, idempotencyKey: string) =>
+      post<Ticket>(`/tickets/${id}/messages`, { body }, { 'Idempotency-Key': idempotencyKey }),
     /** The 4-digit code the rider tells the driver at pickup. */
     pickupPin: (id: string) => http<{ pin: string }>(`/trips/${id}/pickup-pin`),
     /** After the trip: pay online. Same key for retries of one attempt. */

@@ -7,6 +7,8 @@ import { RequireAdmin } from '../features/auth/RequireAdmin'
 import { RequirePermission } from '../features/auth/RequirePermission'
 import { SosPage } from '../features/safety/SosPage'
 import { TeamPage } from '../features/team/TeamPage'
+import { TicketDetailPage } from '../features/tickets/TicketDetailPage'
+import { TicketsPage } from '../features/tickets/TicketsPage'
 import { TripsPage } from '../features/trips/TripsPage'
 import { AppLayout } from './AppLayout'
 
@@ -50,6 +52,22 @@ export const router = createBrowserRouter([
         element: (
           <RequirePermission permission="safety.respond">
             <SosPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'tickets',
+        element: (
+          <RequirePermission permission="tickets.handle">
+            <TicketsPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'tickets/:id',
+        element: (
+          <RequirePermission permission="tickets.handle">
+            <TicketDetailPage />
           </RequirePermission>
         ),
       },

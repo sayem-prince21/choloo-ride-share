@@ -69,6 +69,7 @@ export function ShiftScreen() {
         loading={online.isPending || goOnline.isPending || goOffline.isPending}
         variant={isOnline ? 'secondary' : 'primary'}
       />
+      <Button label={t('help.title')} variant="secondary" onPress={() => router.push('/support')} />
       <Button
         label={t('contacts.title')}
         variant="secondary"

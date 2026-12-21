@@ -16,6 +16,9 @@ import {
   PAYMENT_METHODS,
   PAYMENT_STATUSES,
   SOS_STATUSES,
+  TICKET_CATEGORIES,
+  TICKET_PRIORITIES,
+  TICKET_STATUSES,
   SAVED_PLACE_LABELS,
   TRIP_STATUSES,
   USER_ROLES,
@@ -375,6 +378,61 @@ export const sosAlerts = pgTable(
       .on(table.tripId, table.raisedBy)
       .where(sql`${table.status} <> 'resolved'`),
   ],
+)
+
+export const ticketCategory = pgEnum('ticket_category', TICKET_CATEGORIES)
+export const ticketStatus = pgEnum('ticket_status', TICKET_STATUSES)
+export const ticketPriority = pgEnum('ticket_priority', TICKET_PRIORITIES)
+export const ticketAuthor = pgEnum('ticket_author', ['user', 'support', 'system'])
+
+/** Complaints, lost items and other help requests from riders and drivers. */
+export const supportTickets = pgTable(
+  'support_tickets',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Short number for the phone ("CH-1042"). */
+    number: bigserial('number', { mode: 'number' }).notNull().unique(),
+    openedBy: uuid('opened_by')
+      .notNull()
+      .references(() => users.id),
+    tripId: uuid('trip_id').references(() => trips.id),
+    category: ticketCategory('category').notNull(),
+    status: ticketStatus('status').notNull().default('open'),
+    priority: ticketPriority('priority').notNull().default('normal'),
+    description: text('description').notNull(),
+    itemDescription: varchar('item_description', { length: 200 }),
+    assignedTo: uuid('assigned_to').references(() => users.id),
+    firstResponseAt: timestamp('first_response_at', { withTimezone: true }),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('support_tickets_opened_by_idx').on(table.openedBy, table.createdAt),
+    index('support_tickets_queue_idx').on(table.status, table.priority, table.createdAt),
+    // One open lost-item report per trip and person: a second tap adds to the first.
+    uniqueIndex('support_tickets_one_lost_item_idx')
+      .on(table.tripId, table.openedBy)
+      .where(
+        sql`${table.category} = 'lost_item' AND ${table.status} NOT IN ('resolved', 'closed')`,
+      ),
+  ],
+)
+
+export const ticketMessages = pgTable(
+  'ticket_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ticketId: uuid('ticket_id')
+      .notNull()
+      .references(() => supportTickets.id, { onDelete: 'cascade' }),
+    author: ticketAuthor('author').notNull(),
+    authorId: uuid('author_id').references(() => users.id),
+    body: text('body').notNull(),
+    internal: boolean('internal').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (table) => [index('ticket_messages_ticket_idx').on(table.ticketId, table.createdAt)],
 )
 
 /** One row per phone that should receive push notifications for a user. */

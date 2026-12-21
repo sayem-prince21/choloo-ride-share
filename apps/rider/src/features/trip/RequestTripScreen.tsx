@@ -102,6 +102,9 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
           <Text style={styles.link} onPress={() => router.push('/contacts')}>
             {t('contacts.title')}
           </Text>
+          <Text style={styles.link} onPress={() => router.push('/support')}>
+            {t('help.title')}
+          </Text>
         </View>
 
         <DestinationSearch near={pickup} onPick={choose} />
@@ -139,7 +142,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   map: { flex: 1 },
   panel: { gap: spacing.sm, padding: spacing.md, backgroundColor: colors.surface },
-  links: { flexDirection: 'row', justifyContent: 'space-between' },
+  links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.lg, rowGap: spacing.xs },
   saveRow: { flexDirection: 'row', gap: spacing.lg },
   link: { color: colors.brandDark, fontSize: 14, fontWeight: '600' },
   center: { flex: 1, textAlign: 'center', textAlignVertical: 'center', padding: spacing.lg },

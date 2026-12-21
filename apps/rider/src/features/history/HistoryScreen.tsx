@@ -98,6 +98,13 @@ function TripRow({
           )}
           {trip.riderRating !== null && <StarRating value={trip.riderRating} size={20} />}
           <FareBreakdownView fare={trip.fare} />
+          <Text
+            style={styles.report}
+            onPress={() => router.push({ pathname: '/support/new', params: { tripId: trip.id } })}
+            accessibilityRole="link"
+          >
+            {t('help.reportTrip')}
+          </Text>
         </View>
       )}
     </Pressable>
@@ -107,6 +114,7 @@ function TripRow({
 const styles = StyleSheet.create({
   container: { flex: 1, padding: spacing.md, gap: spacing.md, backgroundColor: colors.background },
   back: { color: colors.brandDark, fontSize: 16, fontWeight: '600' },
+  report: { color: colors.brandDark, fontWeight: '600', marginTop: spacing.xs },
   title: { color: colors.text, fontSize: 26, fontWeight: '700' },
   list: { gap: spacing.sm },
   empty: { color: colors.muted, textAlign: 'center', marginTop: spacing.xl },

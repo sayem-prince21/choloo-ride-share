@@ -92,6 +92,13 @@
       "when": 1797855600377,
       "tag": "0012_safety-sos-share-contacts",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797856463912,
+      "tag": "0013_support-tickets",
+      "breakpoints": true
     }
   ]
 }

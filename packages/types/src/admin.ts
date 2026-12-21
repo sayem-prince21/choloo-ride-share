@@ -16,6 +16,8 @@ export const ADMIN_PERMISSIONS = {
   'trips.messages': ['super_admin', 'support'],
   /** See SOS alerts and act on them. */
   'safety.respond': ['super_admin', 'support'],
+  /** Complaints and lost items. */
+  'tickets.handle': ['super_admin', 'support'],
   'drivers.view': ['super_admin', 'support'],
   'drivers.review': ['super_admin'],
   'payments.refund': ['super_admin'],

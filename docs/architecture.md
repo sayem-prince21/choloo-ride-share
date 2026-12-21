@@ -121,6 +121,24 @@ modules/trips/
 - SMS goes through the `SmsSender` port, so it needs the real SMS gateway (step 1c) in
   production.
 
+## Help: complaints and lost items
+
+- Riders and drivers open tickets (`POST /tickets`, Idempotency-Key, 10 a day). A rider can
+  report the driver's behaviour and a driver the rider's. Ride problems need a trip of theirs
+  from the last 30 days. Each ticket gets a short code to read out on the phone (`CH-1042`).
+- Priority is set from the category: safety is **urgent**, lost items are **high**. The queue
+  shows unfinished tickets first, then urgent, then high, with the longest waiting first.
+- **Lost items** need a finished ride and the item's name. The driver gets a push straight
+  away (through the outbox) to keep the item safe. A second report for the same ride is added
+  to the open ticket.
+- Support (`/admin/tickets`, permission `tickets.handle`) takes a ticket, replies, or adds
+  internal notes the user never sees. They change the status: open → in progress → waiting on
+  user → resolved → closed (closed is final). A reply from the user moves the ticket back to
+  open; one sent after it was resolved reopens it. The user gets a push and a
+  `ticket:updated` event. The user sees "Choloo support", never the agent's name.
+- In the apps: Help screen, "Report a problem with this ride" in ride history, and a thread
+  view.
+
 ## Realtime and push
 
 - **Sockets.** `RealtimeService` runs Socket.IO on the API's HTTP server at path `/realtime`.

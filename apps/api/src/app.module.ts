@@ -21,6 +21,7 @@ import { PricingModule } from './modules/pricing/pricing.module.js'
 import { TripsModule } from './modules/trips/trips.module.js'
 import { ChatModule } from './modules/chat/chat.module.js'
 import { SafetyModule } from './modules/safety/safety.module.js'
+import { SupportModule } from './modules/support/support.module.js'
 import { UsersModule } from './modules/users/users.module.js'
 
 @Module({
@@ -47,6 +48,7 @@ import { UsersModule } from './modules/users/users.module.js'
     TripsModule,
     ChatModule,
     SafetyModule,
+    SupportModule,
     PlacesModule,
     AuditModule,
     TeamModule,
