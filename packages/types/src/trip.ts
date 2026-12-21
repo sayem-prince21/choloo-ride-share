@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import type { PaymentMethod } from './payment.js'
+import type { PaymentMethod, PaymentStatus } from './payment.js'
+import { PAYMENT_METHODS } from './payment.js'
 import { PlaceSchema } from './location.js'
 import type { Place } from './location.js'
 import type { Poisha } from './money.js'
@@ -24,6 +25,8 @@ export const RequestTripSchema = z.object({
   pickup: PlaceSchema,
   dropoff: PlaceSchema,
   vehicleType: VehicleTypeSchema,
+  /** How the rider will pay. Cash if not given (older app versions). */
+  paymentMethod: z.enum(PAYMENT_METHODS).default('cash'),
 })
 export type RequestTripInput = z.infer<typeof RequestTripSchema>
 
@@ -65,6 +68,14 @@ export interface FareBreakdown {
   total: Poisha
 }
 
+export interface TripPayment {
+  id: string
+  method: PaymentMethod
+  status: PaymentStatus
+  amountPoisha: number
+  refundedPoisha: number
+}
+
 export interface Trip {
   id: string
   riderId: string
@@ -76,8 +87,10 @@ export interface Trip {
   /** Fare quoted to the rider before the trip, in poisha. */
   quotedFare: Poisha
   fare: FareBreakdown
-  /** How the rider pays. Only cash until the payments module lands. */
+  /** How the rider pays. */
   paymentMethod: PaymentMethod
+  /** The trip's payment, once one exists (cash is recorded when the trip completes). */
+  payment: TripPayment | null
   /** Null until a driver accepts. */
   driver: DriverSummary | null
   /** The score (1–5) the rider gave the driver, if any. */

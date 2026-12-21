@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { tripApi } from '../../shared/api'
+import { DriverPayment } from './DriverPayment'
 
 const CANCELLABLE: Trip['status'][] = ['accepted', 'driver_arrived']
 
@@ -56,6 +57,7 @@ export function DriverTripScreen({ trip, onDismiss }: { trip: Trip; onDismiss: (
           disabled={step.isPending}
         />
       )}
+      <DriverPayment trip={trip} />
       {finished && <Button label={t('trip.done')} onPress={onDismiss} />}
       {step.error && (
         <Text style={styles.error}>

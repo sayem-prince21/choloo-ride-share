@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common'
 import { REALTIME_EVENTS } from '@choloo/types'
 import type {
@@ -15,14 +16,17 @@ import type {
   RequestTripInput,
   Trip,
   TripOffer,
+  PaymentMethod,
   TripStatus,
 } from '@choloo/types'
 import { and, desc, eq, inArray, lt } from 'drizzle-orm'
 import { haversineMeters } from '../../common/geo/haversine.js'
 import { DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
-import { ratings, tripEvents, trips } from '../../infrastructure/database/schema.js'
+import { payments, ratings, tripEvents, trips } from '../../infrastructure/database/schema.js'
 import type { AuthUser } from '../auth/auth.types.js'
+import { ConfigService } from '@nestjs/config'
+import type { Env } from '../../config/env.js'
 import { OutboxService } from '../../infrastructure/outbox/outbox.service.js'
 import type { OutboxEvent } from '../../infrastructure/outbox/outbox.service.js'
 import { AuditService } from '../audit/audit.service.js'
@@ -64,6 +68,7 @@ export class TripsService implements OnModuleInit {
     private readonly location: LocationService,
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   onModuleInit(): void {
@@ -81,6 +86,7 @@ export class TripsService implements OnModuleInit {
       .limit(1)
     if (active) throw new ConflictException('You already have a trip in progress')
 
+    this.assertPaymentMethodAvailable(input.paymentMethod)
     const distanceMeters = Math.round(haversineMeters(input.pickup, input.dropoff))
     const fare = this.pricing.quote(input.vehicleType, distanceMeters)
 
@@ -97,6 +103,7 @@ export class TripsService implements OnModuleInit {
             dropoffPoint: { x: input.dropoff.lng, y: input.dropoff.lat },
             quotedFarePoisha: fare.total,
             fareBreakdown: fare,
+            paymentMethod: input.paymentMethod,
             distanceMeters,
           })
           .returning()
@@ -298,6 +305,9 @@ export class TripsService implements OnModuleInit {
         actorId,
       }
       await this.outbox.add(tx, TOPICS.statusChanged, row.id, event)
+      // Payments reacts to this (cash is recorded as paid).
+      if (to === 'completed')
+        await this.outbox.add(tx, 'trip.completed', row.id, { tripId: row.id })
       return next
     })
 
@@ -332,6 +342,29 @@ export class TripsService implements OnModuleInit {
     if (trip) this.publish(trip, actorId, to)
   }
 
+  /** Sends the trip as it is now to its rider and driver (e.g. after a payment). */
+  async republish(tripId: string): Promise<void> {
+    const trip = await this.currentTrip(tripId)
+    if (!trip) return
+    const participants = [trip.riderId, ...(trip.driverId ? [trip.driverId] : [])]
+    this.realtime.toUsers(participants, REALTIME_EVENTS.tripUpdated, trip)
+  }
+
+  private assertPaymentMethodAvailable(method: PaymentMethod): void {
+    const env = <K extends keyof Env>(key: K) => this.config.get(key, { infer: true })
+    const available =
+      method === 'cash' ||
+      (method === 'bkash' && Boolean(env('BKASH_APP_KEY') && env('BKASH_BASE_URL'))) ||
+      (method === 'card' && Boolean(env('SSLCOMMERZ_STORE_ID')))
+    if (!available) {
+      throw new UnprocessableEntityException(
+        method === 'nagad'
+          ? 'Nagad is coming soon; please choose another way to pay'
+          : `${method} payments are not available right now`,
+      )
+    }
+  }
+
   private async currentTrip(tripId: string): Promise<Trip | null> {
     const [row] = await this.db.select().from(trips).where(eq(trips.id, tripId)).limit(1)
     return row ? ((await this.hydrate([row]))[0] ?? null) : null
@@ -361,7 +394,8 @@ export class TripsService implements OnModuleInit {
     const driverIds = [...new Set(rows.flatMap((row) => (row.driverId ? [row.driverId] : [])))]
     const completedIds = rows.filter((row) => row.status === 'completed').map((row) => row.id)
 
-    const [drivers, given] = await Promise.all([
+    const tripIds = rows.map((row) => row.id)
+    const [drivers, given, latestPayments] = await Promise.all([
       this.users.findDriverSummaries(driverIds),
       completedIds.length
         ? this.db
@@ -369,12 +403,27 @@ export class TripsService implements OnModuleInit {
             .from(ratings)
             .where(inArray(ratings.tripId, completedIds))
         : [],
+      // The newest payment of each trip.
+      this.db
+        .selectDistinctOn([payments.tripId], {
+          tripId: payments.tripId,
+          id: payments.id,
+          method: payments.method,
+          status: payments.status,
+          amountPoisha: payments.amountPoisha,
+          refundedPoisha: payments.refundedPoisha,
+        })
+        .from(payments)
+        .where(inArray(payments.tripId, tripIds))
+        .orderBy(payments.tripId, desc(payments.createdAt)),
     ])
+    const paymentByTrip = new Map(latestPayments.map(({ tripId, ...payment }) => [tripId, payment]))
     const scoreByTrip = new Map(given.map((rating) => [rating.tripId, rating.score]))
     return rows.map((row) =>
       toTrip(row, {
         driver: row.driverId ? (drivers.get(row.driverId) ?? null) : null,
         riderRating: scoreByTrip.get(row.id) ?? null,
+        payment: paymentByTrip.get(row.id) ?? null,
       }),
     )
   }

@@ -1,5 +1,5 @@
 import { ApiError, Button, colors, newIdempotencyKey, spacing } from '@choloo/mobile-core'
-import type { Place, RequestTripInput, Trip, VehicleType } from '@choloo/types'
+import type { PaymentMethod, Place, RequestTripInput, Trip, VehicleType } from '@choloo/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
@@ -9,6 +9,7 @@ import MapView, { Marker } from 'react-native-maps'
 import { placesApi, tripApi } from '../../shared/api'
 import { DestinationSearch } from '../places/DestinationSearch'
 import { useCurrentLocation } from './useCurrentLocation'
+import { PaymentPicker } from './PaymentPicker'
 import { VehiclePicker } from './VehiclePicker'
 
 /** How much map to show around the rider, in degrees (about 2 km). */
@@ -29,13 +30,14 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
   const map = useRef<MapView>(null)
   const [destination, setDestination] = useState<Place>()
   const [vehicleType, setVehicleType] = useState<VehicleType>('bike')
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
 
   // One key per booking: tapping "Request" again after a network timeout re-sends the
   // same key, so the server can't create a second ride. A new choice gets a new key.
   const bookingKey = useRef(newIdempotencyKey())
   useEffect(() => {
     bookingKey.current = newIdempotencyKey()
-  }, [destination, vehicleType])
+  }, [destination, vehicleType, paymentMethod])
   const request = useMutation({
     mutationFn: (input: RequestTripInput) => tripApi.request(input, bookingKey.current),
     onSuccess: (trip) => {
@@ -68,6 +70,7 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
       pickup: { ...pickup, address: t('trip.currentLocation') },
       dropoff: destination,
       vehicleType,
+      paymentMethod,
     })
   }
 
@@ -112,6 +115,7 @@ export function RequestTripScreen({ onRequested }: RequestTripScreenProps) {
         )}
 
         <VehiclePicker value={vehicleType} onChange={setVehicleType} />
+        <PaymentPicker value={paymentMethod} onChange={setPaymentMethod} />
         {request.error && (
           <Text style={styles.error}>
             {request.error instanceof ApiError ? request.error.message : t('error.generic')}

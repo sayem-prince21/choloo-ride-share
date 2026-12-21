@@ -15,6 +15,7 @@ import { TeamModule } from './modules/team/team.module.js'
 import { OutboxModule } from './infrastructure/outbox/outbox.module.js'
 import { StorageModule } from './infrastructure/storage/storage.module.js'
 import { KycModule } from './modules/kyc/kyc.module.js'
+import { PaymentsModule } from './modules/payments/payments.module.js'
 import { PlacesModule } from './modules/places/places.module.js'
 import { PricingModule } from './modules/pricing/pricing.module.js'
 import { TripsModule } from './modules/trips/trips.module.js'
@@ -46,6 +47,7 @@ import { UsersModule } from './modules/users/users.module.js'
     AuditModule,
     TeamModule,
     KycModule,
+    PaymentsModule,
   ],
 })
 export class AppModule {}

@@ -2,7 +2,7 @@ import type { AuditAction, AuditEntry } from '@choloo/types'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { http } from '../../shared/api/http'
 import { ADMIN_ROLE_LABELS } from '../../shared/lib/admin-roles'
-import { formatDateTime } from '../../shared/lib/format'
+import { formatDateTime, formatTaka } from '../../shared/lib/format'
 
 const PAGE_SIZE = 50
 
@@ -15,6 +15,7 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   'driver.rejected': 'Rejected driver',
   'driver.suspended': 'Suspended driver',
   'driver.reinstated': 'Reinstated driver',
+  'payment.refunded': 'Refunded payment',
 }
 
 export function AuditPage() {
@@ -106,6 +107,8 @@ function describe(entry: AuditEntry): string {
     case 'driver.rejected':
     case 'driver.suspended':
       return `Driver ${entry.targetId.slice(0, 8)} — "${String(d['reason'])}"`
+    case 'payment.refunded':
+      return `${formatTaka(Number(d['amountPoisha']))} — "${String(d['reason'])}"`
     case 'trip.cancelled':
       return `Trip ${entry.targetId.slice(0, 8)} — "${String(d['reason'])}"`
   }

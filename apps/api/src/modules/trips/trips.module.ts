@@ -11,5 +11,6 @@ import { TripsService } from './trips.service.js'
   imports: [PricingModule, DispatchModule, LocationModule, UsersModule],
   controllers: [TripsController, AdminTripsController],
   providers: [TripsService],
+  exports: [TripsService],
 })
 export class TripsModule {}

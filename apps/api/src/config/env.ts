@@ -46,6 +46,22 @@ const EnvSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),
+    /** Platform commission in basis points (2000 = 20%). A placeholder until pricing is decided. */
+    PLATFORM_COMMISSION_BPS: z.coerce.number().int().min(0).max(10_000).default(2000),
+    /** This API's public address; payment providers call back to it. */
+    PUBLIC_API_URL: z.url().default('http://localhost:3000/api/v1'),
+    /** Where the payment result page sends the rider (the rider app's link). */
+    RIDER_APP_RETURN_URL: z.string().min(1).default('choloo-rider://payment'),
+    /** bKash Tokenized Checkout. All five set → bKash is offered. */
+    BKASH_BASE_URL: z.url().optional(),
+    BKASH_APP_KEY: z.string().min(1).optional(),
+    BKASH_APP_SECRET: z.string().min(1).optional(),
+    BKASH_USERNAME: z.string().min(1).optional(),
+    BKASH_PASSWORD: z.string().min(1).optional(),
+    /** SSLCommerz (cards). Store id and password set → cards are offered. */
+    SSLCOMMERZ_BASE_URL: z.url().default('https://sandbox.sslcommerz.com'),
+    SSLCOMMERZ_STORE_ID: z.string().min(1).optional(),
+    SSLCOMMERZ_STORE_PASSWORD: z.string().min(1).optional(),
     CORS_ORIGINS: z
       .string()
       .default('http://localhost:5173')

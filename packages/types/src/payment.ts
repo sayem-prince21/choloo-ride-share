@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 export const PAYMENT_METHODS = ['cash', 'bkash', 'nagad', 'card'] as const
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 
@@ -37,3 +39,25 @@ export type LedgerAccount = (typeof LEDGER_ACCOUNTS)[number]
 
 export const LEDGER_DIRECTIONS = ['debit', 'credit'] as const
 export type LedgerDirection = (typeof LEDGER_DIRECTIONS)[number]
+
+/** Methods that can be chosen today. Nagad comes later behind the same interface. */
+export const AVAILABLE_PAYMENT_METHODS = ['cash', 'bkash', 'card'] as const
+
+/** POST /trips/:id/payments: start paying a completed trip online. */
+export const StartPaymentSchema = z.object({
+  method: z.enum(['bkash', 'card']),
+})
+export type StartPaymentInput = z.infer<typeof StartPaymentSchema>
+
+export interface StartedPayment {
+  paymentId: string
+  /** Open this in a browser; the provider's page takes the payment. */
+  redirectUrl: string
+}
+
+/** POST /admin/payments/:id/refund. */
+export const RefundSchema = z.object({
+  amountPoisha: z.number().int().positive(),
+  reason: z.string().trim().min(5).max(300),
+})
+export type RefundInput = z.infer<typeof RefundSchema>

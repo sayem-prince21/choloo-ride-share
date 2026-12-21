@@ -11,3 +11,15 @@ export function listTrips(query: Partial<ListTripsQuery>): Promise<Trip[]> {
 export function cancelTrip(id: string, reason: string): Promise<Trip> {
   return http(`/admin/trips/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) })
 }
+
+export function refundPayment(
+  paymentId: string,
+  input: { amountPoisha: number; reason: string },
+): Promise<void> {
+  return http(`/admin/payments/${paymentId}/refund`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+    // One key per click: a retried click can't refund twice.
+    headers: { 'Idempotency-Key': `refund-${paymentId}-${Date.now().toString(36)}` },
+  })
+}

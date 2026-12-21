@@ -17,6 +17,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-nat
 import MapView, { Marker } from 'react-native-maps'
 import { realtime, tripApi } from '../../shared/api'
 import { DriverCard } from './DriverCard'
+import { PaymentStatus } from './PaymentStatus'
 import { RatingForm } from './RatingForm'
 
 const CANCELLABLE: Trip['status'][] = ['requested', 'accepted', 'driver_arrived']
@@ -91,6 +92,7 @@ export function TripScreen({ trip, onDismiss }: TripScreenProps) {
           {showFare ? '▲' : '▼'}
         </Text>
         {showFare && <FareBreakdownView fare={trip.fare} />}
+        <PaymentStatus trip={trip} />
 
         {CANCELLABLE.includes(trip.status) && (
           <Button

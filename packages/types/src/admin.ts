@@ -14,6 +14,7 @@ export const ADMIN_PERMISSIONS = {
   'trips.cancel': ['super_admin', 'support'],
   'drivers.view': ['super_admin', 'support'],
   'drivers.review': ['super_admin'],
+  'payments.refund': ['super_admin'],
   'team.manage': ['super_admin'],
   'audit.view': ['super_admin'],
 } as const satisfies Record<string, readonly AdminRole[]>
@@ -49,6 +50,7 @@ export const AUDIT_ACTIONS = [
   'driver.rejected',
   'driver.suspended',
   'driver.reinstated',
+  'payment.refunded',
 ] as const
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 
@@ -57,7 +59,7 @@ export interface AuditEntry {
   id: string
   actor: { id: string; name: string | null; phone: string }
   action: AuditAction
-  targetType: 'user' | 'trip' | 'driver'
+  targetType: 'user' | 'trip' | 'driver' | 'payment'
   targetId: string
   details: Record<string, unknown>
   createdAt: string

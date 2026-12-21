@@ -408,8 +408,10 @@ export const payments = pgTable(
     method: paymentMethod('method').notNull(),
     /** 'cash', 'bkash', 'nagad', 'sslcommerz'. */
     provider: varchar('provider', { length: 30 }).notNull(),
-    /** The provider's transaction id, once known. */
+    /** The provider's id for this payment (bKash paymentID, SSLCommerz session). */
     providerRef: text('provider_ref'),
+    /** Other provider ids needed later, e.g. for refunds (bKash trxID, SSLCommerz bank_tran_id). */
+    providerMeta: jsonb('provider_meta').$type<Record<string, string>>().notNull().default({}),
     amountPoisha: integer('amount_poisha').notNull(),
     refundedPoisha: integer('refunded_poisha').notNull().default(0),
     status: paymentStatus('status').notNull().default('pending'),
@@ -422,11 +424,45 @@ export const payments = pgTable(
     uniqueIndex('payments_provider_ref_idx')
       .on(table.provider, table.providerRef)
       .where(sql`${table.providerRef} IS NOT NULL`),
+    // A trip is paid at most once: one payment that took money.
+    uniqueIndex('payments_one_settled_per_trip_idx')
+      .on(table.tripId)
+      .where(sql`${table.status} IN ('authorized', 'captured', 'partially_refunded', 'refunded')`),
     check('payments_amount_positive', sql`${table.amountPoisha} > 0`),
     check(
       'payments_refund_within_amount',
       sql`${table.refundedPoisha} >= 0 AND ${table.refundedPoisha} <= ${table.amountPoisha}`,
     ),
+  ],
+)
+
+export const refundStatus = pgEnum('refund_status', ['pending', 'succeeded', 'failed'])
+
+/**
+ * Refunds, one row per request. A row is written as `pending` before the provider is
+ * asked, so a retry or a crash can never send the same refund twice unnoticed.
+ */
+export const paymentRefunds = pgTable(
+  'payment_refunds',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    paymentId: uuid('payment_id')
+      .notNull()
+      .references(() => payments.id),
+    amountPoisha: integer('amount_poisha').notNull(),
+    reason: text('reason').notNull(),
+    status: refundStatus('status').notNull().default('pending'),
+    providerRef: text('provider_ref'),
+    failureReason: text('failure_reason'),
+    requestedBy: uuid('requested_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('payment_refunds_payment_idx').on(table.paymentId),
+    check('payment_refunds_amount_positive', sql`${table.amountPoisha} > 0`),
   ],
 )
 

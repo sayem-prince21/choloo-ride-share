@@ -1,4 +1,11 @@
-import type { MyTripsQuery, RateTripInput, RequestTripInput, Trip, TripOffer } from '@choloo/types'
+import type {
+  MyTripsQuery,
+  RateTripInput,
+  RequestTripInput,
+  StartedPayment,
+  Trip,
+  TripOffer,
+} from '@choloo/types'
 import type { Http } from '../api/http'
 
 /** Every trip endpoint the apps use. Rider-only and driver-only calls share one object. */
@@ -27,7 +34,18 @@ export function createTripApi(http: Http) {
     },
     cancel: (id: string) => post<Trip>(`/trips/${id}/cancel`),
     rate: (id: string, input: RateTripInput) => post<Trip>(`/trips/${id}/rating`, input),
+    /** After the trip: pay online. Same key for retries of one attempt. */
+    startPayment: (id: string, method: 'bkash' | 'card', idempotencyKey: string) =>
+      post<StartedPayment>(
+        `/trips/${id}/payments`,
+        { method },
+        { 'Idempotency-Key': idempotencyKey },
+      ),
     // Driver side
+    cashReceived: (id: string, idempotencyKey: string) =>
+      post<void>(`/trips/${id}/payments/cash-received`, undefined, {
+        'Idempotency-Key': idempotencyKey,
+      }),
     offers: () => http<TripOffer[]>('/trips/offers'),
     accept: (id: string) => post<Trip>(`/trips/${id}/accept`),
     arrived: (id: string) => post<Trip>(`/trips/${id}/arrived`),

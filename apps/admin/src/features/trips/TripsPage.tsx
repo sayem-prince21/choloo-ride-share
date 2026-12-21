@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { formatDateTime, formatKm, formatTaka } from '../../shared/lib/format'
 import { useCan } from '../auth/useAdmin'
-import { cancelTrip, listTrips } from './api'
+import { cancelTrip, listTrips, refundPayment } from './api'
 import { TripStatusBadge } from './TripStatusBadge'
 
 const REFRESH_EVERY_MS = 15_000
@@ -61,6 +61,7 @@ export function TripsPage() {
                 <th className="px-4 py-3 font-medium">Distance</th>
                 <th className="px-4 py-3 font-medium">Fare</th>
                 <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 font-medium">Payment</th>
                 {canCancel && <th className="px-4 py-3" />}
               </tr>
             </thead>
@@ -78,6 +79,9 @@ export function TripsPage() {
                   <td className="px-4 py-3">{formatTaka(trip.quotedFare)}</td>
                   <td className="px-4 py-3">
                     <TripStatusBadge status={trip.status} />
+                  </td>
+                  <td className="px-4 py-3">
+                    <PaymentCell trip={trip} />
                   </td>
                   {canCancel && (
                     <td className="px-4 py-3 text-right">
@@ -158,5 +162,103 @@ function CancelTrip({ trip }: { trip: Trip }) {
         </button>
       </span>
     </form>
+  )
+}
+
+const PAID = ['captured', 'partially_refunded', 'refunded']
+
+/** Method and state of the trip's payment; super admins can refund online payments. */
+function PaymentCell({ trip }: { trip: Trip }) {
+  const canRefund = useCan('payments.refund')
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [taka, setTaka] = useState('')
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState<string>()
+  const payment = trip.payment
+
+  const refund = useMutation({
+    mutationFn: (input: { amountPoisha: number; reason: string }) =>
+      refundPayment(payment?.id ?? '', input),
+    onSuccess: () => {
+      setOpen(false)
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'trips'] })
+    },
+    onError: (err) => setError(err.message),
+  })
+
+  if (!payment) return <span className="text-slate-400">{trip.paymentMethod}</span>
+  const left = payment.amountPoisha - payment.refundedPoisha
+  const refundable =
+    canRefund && payment.method !== 'cash' && PAID.includes(payment.status) && left > 0
+
+  return (
+    <div className="space-y-1">
+      <span>
+        {payment.method} · {payment.status.replace('_', ' ')}
+        {payment.refundedPoisha > 0 && ` (${formatTaka(payment.refundedPoisha)} back)`}
+      </span>
+      {refundable && !open && (
+        <button
+          onClick={() => setOpen(true)}
+          className="block text-xs text-slate-500 hover:text-red-600"
+        >
+          Refund…
+        </button>
+      )}
+      {open && (
+        <form
+          className="flex min-w-64 flex-col gap-1"
+          onSubmit={(event) => {
+            event.preventDefault()
+            // Taka typed by a person → whole poisha, without floating point.
+            const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(taka.trim())
+            const amountPoisha = match
+              ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
+              : 0
+            if (amountPoisha <= 0 || amountPoisha > left) {
+              setError(`Enter an amount up to ${formatTaka(left)}`)
+              return
+            }
+            if (reason.trim().length < 5) {
+              setError('Write a short reason')
+              return
+            }
+            refund.mutate({ amountPoisha, reason: reason.trim() })
+          }}
+        >
+          <input
+            value={taka}
+            onChange={(event) => {
+              setTaka(event.target.value)
+              setError(undefined)
+            }}
+            placeholder={`Taka, up to ${left / 100}`}
+            aria-label="Refund amount in taka"
+            inputMode="decimal"
+            className="rounded border border-slate-300 px-2 py-1 text-sm"
+          />
+          <input
+            value={reason}
+            onChange={(event) => {
+              setReason(event.target.value)
+              setError(undefined)
+            }}
+            placeholder="Reason (rider complaint, overcharge…)"
+            aria-label="Refund reason"
+            className="rounded border border-slate-300 px-2 py-1 text-sm"
+          />
+          {error && <span className="text-xs text-red-600">{error}</span>}
+          <span className="space-x-3 text-sm">
+            <button type="submit" disabled={refund.isPending} className="font-medium text-red-600">
+              Refund
+            </button>
+            <button type="button" onClick={() => setOpen(false)} className="text-slate-500">
+              Keep
+            </button>
+          </span>
+        </form>
+      )}
+    </div>
   )
 }

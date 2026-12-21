@@ -124,6 +124,28 @@ modules/trips/
 Storage is behind the `ObjectStorage` interface (S3 or any S3-compatible service;
 MinIO locally). In production the API refuses to start without it.
 
+## Payments
+
+- **Cash:** the rider chooses cash when booking; when the trip completes, a `trip.completed`
+  outbox event makes the payments module record the payment and post it to the ledger.
+- **Online (bKash, card via SSLCommerz):** after the trip, the rider app calls
+  `POST /trips/:id/payments` (with an Idempotency-Key) and opens the provider's page.
+  Nothing the browser brings back is trusted:
+  - **bKash** does not sign its callback, so our server executes the payment itself and
+    checks the amount and our invoice number in bKash's answer.
+  - **SSLCommerz** messages must pass their `verify_sign` check (MD5 with the store
+    password) _and_ the server-to-server Order Validation API, with matching
+    `tran_id`, amount and currency.
+    If the online payment fails, the driver can record cash instead.
+- **One paid payment per trip** is a unique index. Marking a payment paid and posting it to
+  the ledger happen in one transaction; a repeated callback changes nothing.
+- **Refunds** (super admin, online payments only): a `pending` refund row is reserved while
+  the payment is locked (so refunds can't exceed the payment), then the provider is asked,
+  then the payment, ledger reversal and audit entry are saved together.
+- **Commission** is `PLATFORM_COMMISSION_BPS` (default 20 %, a placeholder). The postings
+  are in `apps/api/src/modules/payments/domain/postings.ts`.
+- Nagad is listed but refused as "coming soon" until a provider adapter is added.
+
 ## Admin roles
 
 Admins have an `admin_role`: `super_admin` or `support`. What each may do is one table,
