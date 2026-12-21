@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { AdminRole } from './admin.js'
 
 export const USER_ROLES = ['rider', 'driver', 'admin'] as const
 export type UserRole = (typeof USER_ROLES)[number]
@@ -14,6 +15,8 @@ export interface User {
   phone: string
   name: string | null
   role: UserRole
+  /** Set only for admins: what kind of admin they are. */
+  adminRole: AdminRole | null
   createdAt: string
 }
 

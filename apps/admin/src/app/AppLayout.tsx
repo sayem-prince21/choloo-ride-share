@@ -1,10 +1,18 @@
+import type { AdminPermission } from '@choloo/types'
 import { NavLink, Outlet } from 'react-router'
 import { useSession } from '../features/auth/session'
+import { useAdminSync, useCan } from '../features/auth/useAdmin'
+import { ADMIN_ROLE_LABELS } from '../shared/lib/admin-roles'
 
-const NAV_ITEMS = [{ to: '/trips', label: 'Trips' }]
+const NAV_ITEMS: { to: string; label: string; permission: AdminPermission }[] = [
+  { to: '/trips', label: 'Trips', permission: 'trips.view' },
+  { to: '/team', label: 'Team', permission: 'team.manage' },
+  { to: '/audit', label: 'Audit log', permission: 'audit.view' },
+]
 
 export function AppLayout() {
-  const phone = useSession((state) => state.session?.user.phone)
+  useAdminSync()
+  const user = useSession((state) => state.session?.user)
   const signOut = useSession((state) => state.signOut)
 
   return (
@@ -14,19 +22,16 @@ export function AppLayout() {
           <span className="font-semibold text-emerald-700">Choloo Admin</span>
           <nav className="flex gap-4 text-sm">
             {NAV_ITEMS.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) =>
-                  isActive ? 'font-medium text-slate-900' : 'text-slate-500 hover:text-slate-900'
-                }
-              >
-                {item.label}
-              </NavLink>
+              <NavItem key={item.to} {...item} />
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm text-slate-500">
-            <span>{phone}</span>
+            <span>{user?.name ?? user?.phone}</span>
+            {user?.adminRole && (
+              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">
+                {ADMIN_ROLE_LABELS[user.adminRole]}
+              </span>
+            )}
             <button onClick={signOut} className="text-slate-700 hover:text-slate-900">
               Sign out
             </button>
@@ -37,5 +42,27 @@ export function AppLayout() {
         <Outlet />
       </main>
     </div>
+  )
+}
+
+function NavItem({
+  to,
+  label,
+  permission,
+}: {
+  to: string
+  label: string
+  permission: AdminPermission
+}) {
+  if (!useCan(permission)) return null
+  return (
+    <NavLink
+      to={to}
+      className={({ isActive }) =>
+        isActive ? 'font-medium text-slate-900' : 'text-slate-500 hover:text-slate-900'
+      }
+    >
+      {label}
+    </NavLink>
   )
 }

@@ -4,13 +4,17 @@
  */
 import type { FareBreakdown } from '@choloo/types'
 import {
+  ADMIN_ROLES,
+  AUDIT_ACTIONS,
   DRIVER_STATUSES,
   SAVED_PLACE_LABELS,
   TRIP_STATUSES,
   USER_ROLES,
   VEHICLE_TYPES,
 } from '@choloo/types'
+import { sql } from 'drizzle-orm'
 import {
+  check,
   geometry,
   index,
   integer,
@@ -26,6 +30,8 @@ import {
 } from 'drizzle-orm/pg-core'
 
 export const userRole = pgEnum('user_role', USER_ROLES)
+export const adminRole = pgEnum('admin_role', ADMIN_ROLES)
+export const auditAction = pgEnum('audit_action', AUDIT_ACTIONS)
 export const vehicleType = pgEnum('vehicle_type', VEHICLE_TYPES)
 export const driverStatus = pgEnum('driver_status', DRIVER_STATUSES)
 export const tripStatus = pgEnum('trip_status', TRIP_STATUSES)
@@ -35,13 +41,24 @@ const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull(
 /** A point stored as PostGIS geometry in WGS 84 (the GPS coordinate system). */
 const point = (name: string) => geometry(name, { type: 'point', mode: 'xy', srid: 4326 })
 
-export const users = pgTable('users', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  phone: varchar('phone', { length: 11 }).notNull().unique(),
-  name: text('name'),
-  role: userRole('role').notNull().default('rider'),
-  createdAt: createdAt(),
-})
+export const users = pgTable(
+  'users',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    phone: varchar('phone', { length: 11 }).notNull().unique(),
+    name: text('name'),
+    role: userRole('role').notNull().default('rider'),
+    /** Only admins have one, and every admin must. */
+    adminRole: adminRole('admin_role'),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    check(
+      'users_admin_role_only_for_admins',
+      sql`(${table.role} = 'admin') = (${table.adminRole} IS NOT NULL)`,
+    ),
+  ],
+)
 
 export const drivers = pgTable('drivers', {
   userId: uuid('user_id')
@@ -166,4 +183,21 @@ export const savedPlaces = pgTable(
     createdAt: createdAt(),
   },
   (table) => [index('saved_places_user_id_idx').on(table.userId)],
+)
+
+/** Every change an admin makes, kept forever: who did what, to what, and why. */
+export const auditLog = pgTable(
+  'audit_log',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    actorId: uuid('actor_id')
+      .notNull()
+      .references(() => users.id),
+    action: auditAction('action').notNull(),
+    targetType: varchar('target_type', { length: 20 }).notNull(),
+    targetId: uuid('target_id').notNull(),
+    details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (table) => [index('audit_log_created_at_idx').on(table.createdAt)],
 )

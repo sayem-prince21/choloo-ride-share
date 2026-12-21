@@ -25,6 +25,8 @@ become its own service later without rewriting its code.
 | `places`        | Address search (cached) and saved Home/Work places     | Working      |
 | `pricing`       | Fare quotes (pure function, placeholder prices)        | Working      |
 | `notifications` | SMS (console in development) and Expo push, bn/en text | SMS dev only |
+| `team`          | Admin team: add support agents, change roles           | Working      |
+| `audit`         | Append-only log of every admin action                  | Working      |
 | `health`        | Liveness and readiness probes                          | Working      |
 | `payments`      | Cash, bKash/Nagad, ledger, payouts                     | Planned      |
 | `ratings`       | Rider → driver ratings live in `trips` for now         | Basic        |
@@ -72,6 +74,16 @@ modules/trips/
   the apps simply skip registration.
 - **Apps never trust sockets alone.** On start-up they call `GET /trips/active` (and drivers
   `GET /trips/offers`) so a missed event cannot leave a screen stale.
+
+## Admin roles
+
+Admins have an `admin_role`: `super_admin` or `support`. What each may do is one table,
+`ADMIN_PERMISSIONS` in `packages/types/src/admin.ts`, read by both the API (the
+`@AdminOnly(permission)` decorator) and the admin panel (to hide what a role can't use).
+For admin tokens the guard re-reads the role from the database on every request, so a
+removed or demoted team member loses access immediately, not when their token expires.
+Nobody can change their own access, so the team can't be locked out by accident. Every
+admin change is written to `audit_log` in the same transaction as the change itself.
 
 ## Places
 

@@ -22,6 +22,7 @@ import { DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
 import { ratings, tripEvents, trips } from '../../infrastructure/database/schema.js'
 import type { AuthUser } from '../auth/auth.types.js'
+import { AuditService } from '../audit/audit.service.js'
 import { DispatchService } from '../dispatch/dispatch.service.js'
 import { LocationService } from '../location/location.service.js'
 import { PushService } from '../notifications/push.service.js'
@@ -58,6 +59,7 @@ export class TripsService {
     private readonly realtime: RealtimeService,
     private readonly push: PushService,
     private readonly location: LocationService,
+    private readonly audit: AuditService,
   ) {}
 
   async requestTrip(riderId: string, input: RequestTripInput): Promise<Trip> {
@@ -229,6 +231,22 @@ export class TripsService {
     }
     const trip = await this.moveTo(row, 'cancelled', user.id)
     if (row.status === 'requested') await this.dispatch.withdrawOffer(trip.id)
+    return trip
+  }
+
+  /** An admin cancels someone else's trip. Both apps hear about it as usual. */
+  async adminCancel(tripId: string, admin: AuthUser, reason: string): Promise<Trip> {
+    const row = await this.findRow(tripId)
+    const trip = await this.moveTo(row, 'cancelled', admin.id)
+    if (row.status === 'requested') await this.dispatch.withdrawOffer(trip.id)
+    if (row.driverId) await this.location.stopFollowing(row.driverId)
+    await this.audit.record({
+      actorId: admin.id,
+      action: 'trip.cancelled',
+      targetType: 'trip',
+      targetId: trip.id,
+      details: { reason, previousStatus: row.status },
+    })
     return trip
   }
 

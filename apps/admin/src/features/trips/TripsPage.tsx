@@ -1,12 +1,16 @@
 import { TRIP_STATUSES } from '@choloo/types'
-import type { TripStatus, VehicleType } from '@choloo/types'
-import { useQuery } from '@tanstack/react-query'
+import type { Trip, TripStatus, VehicleType } from '@choloo/types'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { formatDateTime, formatKm, formatTaka } from '../../shared/lib/format'
-import { listTrips } from './api'
+import { useCan } from '../auth/useAdmin'
+import { cancelTrip, listTrips } from './api'
 import { TripStatusBadge } from './TripStatusBadge'
 
 const REFRESH_EVERY_MS = 15_000
+/** The trip state machine allows cancelling only before the ride starts. */
+const CANCELLABLE: TripStatus[] = ['requested', 'accepted', 'driver_arrived']
 
 const VEHICLE_LABELS: Record<VehicleType, string> = { bike: 'Bike', cng: 'CNG', car: 'Car' }
 
@@ -14,6 +18,7 @@ export function TripsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const status = parseStatus(searchParams.get('status'))
 
+  const canCancel = useCan('trips.cancel')
   const trips = useQuery({
     queryKey: ['admin', 'trips', status],
     queryFn: () => listTrips({ status }),
@@ -56,6 +61,7 @@ export function TripsPage() {
                 <th className="px-4 py-3 font-medium">Distance</th>
                 <th className="px-4 py-3 font-medium">Fare</th>
                 <th className="px-4 py-3 font-medium">Status</th>
+                {canCancel && <th className="px-4 py-3" />}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -73,6 +79,11 @@ export function TripsPage() {
                   <td className="px-4 py-3">
                     <TripStatusBadge status={trip.status} />
                   </td>
+                  {canCancel && (
+                    <td className="px-4 py-3 text-right">
+                      {CANCELLABLE.includes(trip.status) && <CancelTrip trip={trip} />}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -85,4 +96,67 @@ export function TripsPage() {
 
 function parseStatus(value: string | null): TripStatus | undefined {
   return TRIP_STATUSES.find((status) => status === value)
+}
+
+/** Cancel with a required reason. The reason is saved in the audit log. */
+function CancelTrip({ trip }: { trip: Trip }) {
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState<string>()
+
+  const cancel = useMutation({
+    mutationFn: () => cancelTrip(trip.id, reason.trim()),
+    onSuccess: () => {
+      setOpen(false)
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'trips'] })
+    },
+    onError: (err) => setError(err.message),
+  })
+
+  if (!open) {
+    return (
+      <button onClick={() => setOpen(true)} className="text-slate-500 hover:text-red-600">
+        Cancel
+      </button>
+    )
+  }
+  return (
+    <form
+      className="flex min-w-72 flex-col items-end gap-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (reason.trim().length < 3) {
+          setError('Write a short reason')
+          return
+        }
+        cancel.mutate()
+      }}
+    >
+      <input
+        autoFocus
+        value={reason}
+        onChange={(event) => {
+          setReason(event.target.value)
+          setError(undefined)
+        }}
+        placeholder="Rider called: booked by mistake"
+        aria-label="Reason for cancelling"
+        className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+      />
+      {error && <p className="text-xs text-red-600">{error}</p>}
+      <span className="space-x-3">
+        <button
+          type="submit"
+          disabled={cancel.isPending}
+          className="font-medium text-red-600 hover:text-red-700"
+        >
+          Cancel trip
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className="text-slate-500">
+          Keep
+        </button>
+      </span>
+    </form>
+  )
 }

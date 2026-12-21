@@ -1,4 +1,4 @@
-import type { AuthSession } from '@choloo/types'
+import type { AuthSession, User } from '@choloo/types'
 import { create } from 'zustand'
 
 const STORAGE_KEY = 'choloo.admin.session'
@@ -7,6 +7,8 @@ interface SessionState {
   session: AuthSession | null
   signIn: (session: AuthSession) => void
   signOut: () => void
+  /** Refreshes the stored user, e.g. after their admin role changed. */
+  updateUser: (user: User) => void
 }
 
 /**
@@ -23,6 +25,13 @@ export const useSession = create<SessionState>((set) => ({
     writeStoredSession(null)
     set({ session: null })
   },
+  updateUser: (user) =>
+    set((state) => {
+      if (!state.session) return state
+      const session = { ...state.session, user }
+      writeStoredSession(session)
+      return { session }
+    }),
 }))
 
 function readStoredSession(): AuthSession | null {

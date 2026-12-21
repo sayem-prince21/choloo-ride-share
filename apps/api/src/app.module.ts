@@ -10,6 +10,8 @@ import { HealthModule } from './modules/health/health.module.js'
 import { LocationModule } from './modules/location/location.module.js'
 import { NotificationsModule } from './modules/notifications/notifications.module.js'
 import { RealtimeModule } from './modules/realtime/realtime.module.js'
+import { AuditModule } from './modules/audit/audit.module.js'
+import { TeamModule } from './modules/team/team.module.js'
 import { PlacesModule } from './modules/places/places.module.js'
 import { PricingModule } from './modules/pricing/pricing.module.js'
 import { TripsModule } from './modules/trips/trips.module.js'
@@ -36,6 +38,8 @@ import { UsersModule } from './modules/users/users.module.js'
     DispatchModule,
     TripsModule,
     PlacesModule,
+    AuditModule,
+    TeamModule,
   ],
 })
 export class AppModule {}

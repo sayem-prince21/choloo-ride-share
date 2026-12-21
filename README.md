@@ -80,14 +80,17 @@ Expo Go, so use a development build.
 
 ### Make someone an admin or a driver
 
-There is no admin UI for this yet. After the person signs in once:
+The first super admin is set by hand. After the person signs in once:
 
 ```sql
-UPDATE users SET role = 'admin' WHERE phone = '017XXXXXXXX';
+UPDATE users SET role = 'admin', admin_role = 'super_admin' WHERE phone = '017XXXXXXXX';
 ```
 
-Drivers also need a row in `drivers` with `approved_at` set. Fill `vehicle_model`,
-`vehicle_color` and `photo_url` too: riders see them on the driver card.
+From then on, super admins add the support team from the **Team** page of the admin panel.
+Every change made in the admin panel is kept in the **Audit log**.
+
+Drivers need `role = 'driver'` and a row in `drivers` with `approved_at` set. Fill
+`vehicle_model`, `vehicle_color` and `photo_url` too: riders see them on the driver card.
 
 ## Everyday commands
 

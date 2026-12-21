@@ -80,6 +80,7 @@ function toUser(row: UserRow): User {
     phone: row.phone,
     name: row.name,
     role: row.role,
+    adminRole: row.adminRole,
     createdAt: row.createdAt.toISOString(),
   }
 }
