@@ -1,5 +1,8 @@
 import type { ExpoConfig } from 'expo/config'
 
+// Secrets come from the environment (.env locally, EAS secrets in CI), never from git.
+const googleMapsApiKey = process.env.GOOGLE_MAPS_API_KEY
+
 const config: ExpoConfig = {
   name: 'Choloo Driver',
   slug: 'choloo-driver',
@@ -7,9 +10,13 @@ const config: ExpoConfig = {
   version: '0.1.0',
   orientation: 'portrait',
   userInterfaceStyle: 'light',
-  android: { package: 'com.choloo.driver' },
+  android: {
+    package: 'com.choloo.driver',
+    config: { googleMaps: { apiKey: googleMapsApiKey } },
+  },
   ios: {
     bundleIdentifier: 'com.choloo.driver',
+    config: { googleMapsApiKey },
     infoPlist: { UIBackgroundModes: ['location'] },
   },
   plugins: [

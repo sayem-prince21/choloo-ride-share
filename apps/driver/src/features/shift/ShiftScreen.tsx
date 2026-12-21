@@ -71,6 +71,7 @@ export function ShiftScreen() {
         variant={isOnline ? 'secondary' : 'primary'}
       />
       <QuestCards />
+      <Button label={t('heat.title')} variant="secondary" onPress={() => router.push('/heatmap')} />
       <Button
         label={t('earn.title')}
         variant="secondary"

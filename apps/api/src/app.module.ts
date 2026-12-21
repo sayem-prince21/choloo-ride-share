@@ -22,6 +22,7 @@ import { TripsModule } from './modules/trips/trips.module.js'
 import { ChatModule } from './modules/chat/chat.module.js'
 import { SafetyModule } from './modules/safety/safety.module.js'
 import { EarningsModule } from './modules/earnings/earnings.module.js'
+import { HeatmapModule } from './modules/heatmap/heatmap.module.js'
 import { SchedulingModule } from './modules/scheduling/scheduling.module.js'
 import { SupportModule } from './modules/support/support.module.js'
 import { UsersModule } from './modules/users/users.module.js'
@@ -53,6 +54,7 @@ import { UsersModule } from './modules/users/users.module.js'
     SupportModule,
     SchedulingModule,
     EarningsModule,
+    HeatmapModule,
     PlacesModule,
     AuditModule,
     TeamModule,

@@ -227,6 +227,22 @@ modules/trips/
 - Drivers see open quests and ones starting within 7 days, with their progress
   (`GET /drivers/me/quests`), on the home screen. Bonuses show separately in their earnings.
 
+## Demand heatmap
+
+- Ride requests from the last 30 minutes are grouped into ~550 m cells with PostGIS
+  (`ST_SnapToGrid`, 0.005°). Each cell's centre is compared with the free drivers near it
+  (online and not on a trip). Level 1–3 is based on riders per free driver (≥1.5 busy,
+  ≥3 very busy).
+- **Privacy:** only cell centres are returned, never pickup points, and cells with a single
+  request are left out.
+- The whole city is computed **at most once a minute** (Redis `heatmap:v1`, 60 s), however
+  many drivers ask. An index on `trips.requested_at` keeps the query cheap.
+- Drivers (`GET /drivers/me/heatmap?lat&lng`) get the cells within 6 km, busiest first, on a
+  map with coloured circles and a "Go" button. Operations sees the city on the admin
+  **Demand** page (`GET /admin/heatmap`).
+- The driver app now uses `react-native-maps` like the rider app; set `GOOGLE_MAPS_API_KEY`
+  (restricted to `com.choloo.driver`).
+
 ## Realtime and push
 
 - **Sockets.** `RealtimeService` runs Socket.IO on the API's HTTP server at path `/realtime`.

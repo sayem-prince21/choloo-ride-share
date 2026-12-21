@@ -1,0 +1,1 @@
+CREATE INDEX "trips_requested_at_idx" ON "trips" USING btree ("requested_at");

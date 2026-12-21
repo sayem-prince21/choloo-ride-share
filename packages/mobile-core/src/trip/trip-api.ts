@@ -1,5 +1,6 @@
 import type {
   AddTrustedContactInput,
+  Heatmap,
   DriverQuest,
   DriverEarnings,
   EarningsRange,
@@ -113,6 +114,9 @@ export function createTripApi(http: Http) {
     start: (id: string, pin: string) => post<Trip>(`/trips/${id}/start`, { pin }),
     myStats: () => http<DriverStats>('/drivers/me/stats'),
     quests: () => http<DriverQuest[]>('/drivers/me/quests'),
+    /** Busy areas near this point (driver). */
+    heatmap: (lat: number, lng: number) =>
+      http<Heatmap>(`/drivers/me/heatmap?lat=${lat}&lng=${lng}`),
     earnings: (range: EarningsRange) => http<DriverEarnings>(`/drivers/me/earnings?range=${range}`),
     requestPayout: (input: PayoutRequestInput, idempotencyKey: string) =>
       post<PayoutRequest>('/drivers/me/payout-requests', input, {

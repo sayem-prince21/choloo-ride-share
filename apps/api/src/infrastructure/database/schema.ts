@@ -222,6 +222,8 @@ export const trips = pgTable(
     uniqueIndex('trips_one_active_per_driver_idx')
       .on(table.driverId)
       .where(sql`${table.status} IN ('accepted', 'driver_arrived', 'in_progress')`),
+    // Recent requests across the city (demand heatmap, every minute).
+    index('trips_requested_at_idx').on(table.requestedAt),
     // Open requests a driver may be offered; admin lists by status.
     index('trips_status_vehicle_requested_idx').on(
       table.status,

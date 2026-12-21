@@ -5,6 +5,7 @@ import { AuditPage } from '../features/audit/AuditPage'
 import { LoginPage } from '../features/auth/LoginPage'
 import { RequireAdmin } from '../features/auth/RequireAdmin'
 import { RequirePermission } from '../features/auth/RequirePermission'
+import { DemandPage } from '../features/demand/DemandPage'
 import { PayoutsPage } from '../features/payouts/PayoutsPage'
 import { PromosPage } from '../features/promos/PromosPage'
 import { QuestsPage } from '../features/quests/QuestsPage'
@@ -95,6 +96,14 @@ export const router = createBrowserRouter([
         element: (
           <RequirePermission permission="quests.manage">
             <QuestsPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'demand',
+        element: (
+          <RequirePermission permission="trips.view">
+            <DemandPage />
           </RequirePermission>
         ),
       },
