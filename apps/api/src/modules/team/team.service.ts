@@ -6,6 +6,7 @@ import type { Database } from '../../infrastructure/database/database.module.js'
 import { users } from '../../infrastructure/database/schema.js'
 import { AuditService } from '../audit/audit.service.js'
 import type { AuthUser } from '../auth/auth.types.js'
+import { RefreshTokenService } from '../auth/refresh-token.service.js'
 import { UsersService } from '../users/users.service.js'
 
 /**
@@ -19,6 +20,7 @@ export class TeamService {
     @Inject(DATABASE) private readonly db: Database,
     private readonly users: UsersService,
     private readonly audit: AuditService,
+    private readonly refreshTokens: RefreshTokenService,
   ) {}
 
   async list(): Promise<User[]> {
@@ -98,6 +100,8 @@ export class TeamService {
         tx,
       )
     })
+    // Sign them out of the admin panel everywhere.
+    await this.refreshTokens.revokeAllForUser(memberId)
   }
 
   private async findMember(actor: AuthUser, memberId: string): Promise<User> {

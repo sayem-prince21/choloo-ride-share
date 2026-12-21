@@ -93,6 +93,10 @@ small built-in list of Dhaka landmarks. Results are cached in Redis for 24 hours
 provider charges per request. Saved places (`/places/saved`) hold one Home, one Work and up
 to ten others per rider.
 
+## Running it
+
+Production layout, load balancing and scaling are in [deployment.md](deployment.md).
+
 ## Decisions and why
 
 - **One monorepo, one language.** The apps and the API share `@choloo/types`. Renaming a field
@@ -116,6 +120,6 @@ to ten others per rider.
    distance instead of straight-line distance.
 3. **Driver onboarding.** An admin screen to approve drivers and upload profile photos
    (`photo_url`, `vehicle_model`, `vehicle_color` exist but are filled by SQL for now).
-4. **Refresh tokens** so access tokens can be short-lived.
+4. ~~Refresh tokens~~ Done: 15-minute access tokens and rotating refresh tokens.
 5. **Payments** and **ratings** modules.
 6. A real SMS provider behind the `SmsSender` interface.

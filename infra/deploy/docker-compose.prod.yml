@@ -1,0 +1,105 @@
+# Production on one or more servers: Nginx in front of 3 API copies, with
+# PostgreSQL and Redis on a private network that nothing outside can reach.
+#
+#   cp infra/deploy/env.production.example infra/deploy/.env.production   # fill it in
+#   docker compose -f infra/deploy/docker-compose.prod.yml --env-file infra/deploy/.env.production up -d --build
+#
+# See docs/deployment.md.
+name: choloo-prod
+
+x-api: &api
+  build:
+    context: ../..
+    dockerfile: apps/api/Dockerfile
+  image: choloo-api
+  restart: unless-stopped
+  env_file: .env.production
+  environment:
+    NODE_ENV: production
+    PORT: '3000'
+    # Nginx is the one proxy in front of the API.
+    TRUST_PROXY_HOPS: '1'
+    DATABASE_URL: postgres://choloo:${POSTGRES_PASSWORD}@postgres:5432/choloo
+    REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+  networks: [edge, data]
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ['no-new-privileges:true']
+
+services:
+  edge:
+    build:
+      context: ../..
+      dockerfile: infra/nginx/Dockerfile
+    restart: unless-stopped
+    ports:
+      - '80:80'
+    depends_on: [api-1, api-2, api-3]
+    networks: [edge]
+    security_opt: ['no-new-privileges:true']
+
+  api-1: *api
+  api-2: *api
+  api-3: *api
+
+  # Runs once per deploy, before the API copies start.
+  migrate:
+    <<: *api
+    restart: 'no'
+    command: ['node', 'dist/migrate.js']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [data]
+
+  postgres:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: choloo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: choloo
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U choloo']
+      interval: 5s
+      retries: 10
+    networks: [data]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      [
+        'redis-server',
+        '--requirepass',
+        '${REDIS_PASSWORD:?set REDIS_PASSWORD}',
+        '--appendonly',
+        'yes',
+      ]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli -a "$$REDIS_PASSWORD" --no-auth-warning ping']
+      interval: 5s
+      retries: 10
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    networks: [data]
+
+networks:
+  # Public side: only the edge publishes a port.
+  edge:
+  # Private side: no published ports, no route in from the outside.
+  data:
+    internal: true
+
+volumes:
+  postgres-data:
+  redis-data:

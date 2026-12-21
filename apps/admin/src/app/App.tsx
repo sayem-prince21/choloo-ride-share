@@ -7,6 +7,7 @@ import { router } from './router'
 // Wire the session into the HTTP client once, at startup.
 configureHttp({
   getToken: () => useSession.getState().session?.accessToken,
+  refresh: () => useSession.getState().refresh(),
   onUnauthorized: () => useSession.getState().signOut(),
 })
 

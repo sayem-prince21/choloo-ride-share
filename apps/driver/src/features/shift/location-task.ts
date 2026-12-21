@@ -3,7 +3,7 @@
  * It must be imported once at startup (src/app/_layout.tsx) so the task is defined
  * before the operating system wakes the app to deliver locations.
  */
-import { createHttpClient, readSession } from '@choloo/mobile-core'
+import { createHttpClient, readSession, refreshSession } from '@choloo/mobile-core'
 import type { DriverLocationUpdate } from '@choloo/types'
 import type { LocationObject } from 'expo-location'
 import * as TaskManager from 'expo-task-manager'
@@ -22,12 +22,17 @@ TaskManager.defineTask<LocationTaskData>(LOCATION_TASK, async ({ data, error }) 
   if (!latest) return
 
   // The UI may not be running, so read the token straight from secure storage.
-  const session = await readSession(SESSION_STORAGE_KEY)
+  let session = await readSession(SESSION_STORAGE_KEY)
   if (!session) return
 
   const http = createHttpClient({
     baseUrl: API_BASE_URL,
-    getToken: () => session.accessToken,
+    getToken: () => session?.accessToken,
+    // Access tokens last 15 minutes; a shift lasts hours.
+    refresh: async () => {
+      session = await refreshSession(API_BASE_URL, SESSION_STORAGE_KEY)
+      return session !== null
+    },
     onUnauthorized: () => {},
   })
   const update: DriverLocationUpdate = {

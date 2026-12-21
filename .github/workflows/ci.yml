@@ -51,3 +51,20 @@ jobs:
       - run: npm ci
       - run: npm run build -w @choloo/types
       - run: npm run db:migrate -w @choloo/api
+
+  docker:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f apps/api/Dockerfile -t choloo-api .
+      - run: docker build -f infra/nginx/Dockerfile -t choloo-edge .
+      - name: Nginx config is valid
+        run: >-
+          docker run --rm --add-host api-1:127.0.0.1 --add-host api-2:127.0.0.1
+          --add-host api-3:127.0.0.1 choloo-edge nginx -t
+      - name: Production compose file is valid
+        run: >-
+          cp infra/deploy/env.production.example infra/deploy/.env.production &&
+          POSTGRES_PASSWORD=x REDIS_PASSWORD=y docker compose
+          -f infra/deploy/docker-compose.prod.yml config --quiet

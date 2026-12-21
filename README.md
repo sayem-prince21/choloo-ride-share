@@ -92,6 +92,11 @@ Every change made in the admin panel is kept in the **Audit log**.
 Drivers need `role = 'driver'` and a row in `drivers` with `approved_at` set. Fill
 `vehicle_model`, `vehicle_color` and `photo_url` too: riders see them on the driver card.
 
+## Deploying
+
+See [docs/deployment.md](docs/deployment.md): Nginx in front of several API copies,
+with Docker Compose.
+
 ## Everyday commands
 
 | Command                              | What it does                                |

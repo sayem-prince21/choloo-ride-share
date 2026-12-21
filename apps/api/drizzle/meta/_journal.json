@@ -29,6 +29,13 @@
       "when": 1797831683588,
       "tag": "0003_admin-roles-and-audit",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797832789016,
+      "tag": "0004_refresh-tokens",
+      "breakpoints": true
     }
   ]
 }

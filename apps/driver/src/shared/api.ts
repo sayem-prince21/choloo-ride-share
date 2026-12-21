@@ -13,9 +13,13 @@ export const API_BASE_URL: string = url
 export const http = createHttpClient({
   baseUrl: API_BASE_URL,
   getToken: () => useSession.getState().session?.accessToken,
+  refresh: () => useSession.getState().refresh(),
   onUnauthorized: () => void useSession.getState().signOut(),
 })
 
 export const authApi = createAuthApi(http)
 export const tripApi = createTripApi(http)
-export const realtime = createRealtimeClient(API_BASE_URL)
+export const realtime = createRealtimeClient(
+  API_BASE_URL,
+  () => void useSession.getState().refresh(),
+)

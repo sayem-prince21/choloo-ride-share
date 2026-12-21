@@ -12,11 +12,12 @@ export default function SignedInLayout() {
   const session = useSession((state) => state.session)
   const token = session?.accessToken
 
+  // Connect when signed in; a renewed token just updates the live connection.
   useEffect(() => {
-    if (!token) return
-    realtime.connect(token)
-    return () => realtime.disconnect()
+    if (token) realtime.connect(token)
+    else realtime.disconnect()
   }, [token])
+  useEffect(() => () => realtime.disconnect(), [])
   useLiveTrips(realtime)
   usePushRegistration(http, i18n.language as Language, Boolean(token))
 

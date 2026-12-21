@@ -1,0 +1,97 @@
+# Deployment
+
+How Choloo runs in production, and how to grow it. The short version: one Nginx in front
+of several identical copies of the API, with PostgreSQL and Redis on a private network.
+
+```
+phones / admin browser
+        │  HTTPS
+        ▼
+Cloudflare (or the cloud's load balancer): TLS, DDoS protection, WAF
+        │
+        ▼
+Nginx (infra/nginx): rate limits, spreads traffic, serves the admin panel
+        │
+   ┌────┼────┐
+   ▼    ▼    ▼
+ api-1 api-2 api-3        identical, stateless copies (apps/api)
+   │    │    │
+   └────┼────┘   private network, no public ports
+   ▼         ▼
+PostgreSQL   Redis        data, live driver positions, rate-limit counters,
+                          and messages between the API copies
+```
+
+## Why the copies can be identical
+
+- The API keeps nothing in its own memory. Sessions are tokens; trips, users and ratings
+  are in PostgreSQL; live positions, OTP codes and rate-limit counters are in Redis. Any
+  copy can answer any request.
+- Live connections (Socket.IO) use WebSocket only, so a connection stays on one copy
+  without sticky sessions. When copy 1 needs to tell a driver connected to copy 2 about a
+  new ride, the message goes through Redis (the Socket.IO Redis adapter).
+- Rate limits count in Redis, so three copies don't triple the limits.
+
+This is tested: three copies behind Nginx, a rider connected to one copy and a driver to
+another, the whole ride flow, and one copy killed mid-way.
+
+## First deploy
+
+On a Linux server with Docker:
+
+```bash
+git clone https://github.com/sayem-prince21/choloo-ride-share.git && cd choloo-ride-share
+cp infra/deploy/env.production.example infra/deploy/.env.production
+# Fill in every secret: openssl rand -hex 32
+docker compose -f infra/deploy/docker-compose.prod.yml \
+  --env-file infra/deploy/.env.production up -d --build
+```
+
+The `migrate` service applies database migrations once, then the three API copies start.
+Only Nginx publishes a port (80). Put HTTPS in front of it: Cloudflare (proxied DNS,
+"Full (strict)" mode with an origin certificate on Nginx) or the cloud provider's load
+balancer. When Cloudflare sits in front of Nginx, set Nginx's `real_ip` module to
+Cloudflare's published IP ranges so rate limits see the rider's IP, not Cloudflare's.
+
+Make the first super admin as in the README, from inside the database container:
+
+```bash
+docker compose -f infra/deploy/docker-compose.prod.yml exec postgres \
+  psql -U choloo -c "UPDATE users SET role='admin', admin_role='super_admin' WHERE phone='017XXXXXXXX';"
+```
+
+## Before the first real launch
+
+- **SMS.** In production the API refuses to start until a real SMS provider is plugged
+  in behind the `SmsSender` interface (`apps/api/src/modules/notifications`). This is on
+  purpose: without it nobody could sign in.
+- **Hosting in Bangladesh.** BRTA's ride-sharing guideline requires passenger data to stay
+  in the country. Choose the data centre with that in mind.
+- **Backups.** Daily PostgreSQL backups (`pg_dump` or the provider's managed backups),
+  copied off the server, and a restore you have actually tried.
+- **Monitoring.** At least: CPU and memory per container, request time and error rate
+  from the Nginx log, and an alert when `/api/v1/health/ready` fails.
+
+## Adding capacity
+
+- **More API copies on the same server:** add `api-4: *api` to the compose file and a
+  `server api-4:3000 …;` line to `infra/nginx/nginx.conf`.
+- **More servers:** run the API copies on several machines and point Nginx (or the cloud
+  load balancer) at all of them. PostgreSQL and Redis move to managed services or their
+  own servers.
+- **Splitting services:** when one part dominates the load (location pings and dispatch
+  will be first), run that module as its own deployment. The code is already a separate
+  module; see `docs/architecture.md`.
+
+## Security in place
+
+- Access tokens last 15 minutes; refresh tokens rotate on every use, and a reused one
+  signs that device out. Admin refresh tokens last 12 hours.
+- Sign-in is rate limited twice: by Nginx per IP, and by the API per IP and per phone
+  number (in Redis, shared by all copies). The client IP comes from Nginx only; a faked
+  `X-Forwarded-For` header is ignored.
+- The API refuses to start without `DATABASE_URL`, `REDIS_URL` and `JWT_SECRET`.
+- Containers run as a non-root user with a read-only filesystem; PostgreSQL and Redis
+  are reachable only from the private network, and Redis needs a password.
+- Admin roles are checked against the database on every admin request, and every admin
+  action is in the audit log.

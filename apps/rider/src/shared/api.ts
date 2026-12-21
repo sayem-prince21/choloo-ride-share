@@ -13,12 +13,13 @@ if (!baseUrl) throw new Error('EXPO_PUBLIC_API_URL is not set. Copy .env.example
 export const http = createHttpClient({
   baseUrl,
   getToken: () => useSession.getState().session?.accessToken,
+  refresh: () => useSession.getState().refresh(),
   onUnauthorized: () => void useSession.getState().signOut(),
 })
 
 export const authApi = createAuthApi(http)
 export const tripApi = createTripApi(http)
-export const realtime = createRealtimeClient(baseUrl)
+export const realtime = createRealtimeClient(baseUrl, () => void useSession.getState().refresh())
 
 export const placesApi = {
   search: (q: string, near?: { lat: number; lng: number }) => {

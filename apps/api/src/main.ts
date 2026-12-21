@@ -14,6 +14,12 @@ async function bootstrap(): Promise<void> {
   app.setGlobalPrefix('api/v1')
   app.enableCors({ origin: config.get('CORS_ORIGINS', { infer: true }) })
   app.enableShutdownHooks()
+  // Behind Nginx (and Cloudflare) the client IP arrives in X-Forwarded-For. Trust
+  // exactly as many proxies as we run, so a client can't fake its IP for rate limits.
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .set('trust proxy', config.get('TRUST_PROXY_HOPS', { infer: true }))
 
   await app.init()
   app.get(RealtimeService).attach(app.getHttpServer())

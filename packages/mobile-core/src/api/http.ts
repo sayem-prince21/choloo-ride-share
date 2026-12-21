@@ -19,18 +19,24 @@ export class NetworkError extends Error {
 export interface HttpClientOptions {
   baseUrl: string
   getToken: () => string | undefined
+  /**
+   * Called once when a request gets 401: renew the access token. Resolve true when
+   * a new token is available; the request is then retried once with it.
+   */
+  refresh?: () => Promise<boolean>
+  /** The session could not be renewed: sign the user out. */
   onUnauthorized: () => void
   /** Mobile networks stall; never let a request hang forever. */
   timeoutMs?: number
 }
 
-export type Http = <T>(path: string, init?: RequestInit) => Promise<T>
+export type Http = <T>(path: string, init?: RequestInit, retried?: boolean) => Promise<T>
 
 /** Each app creates one client at startup (see src/shared/api.ts in each app). */
 export function createHttpClient(options: HttpClientOptions): Http {
-  const { baseUrl, getToken, onUnauthorized, timeoutMs = 15_000 } = options
+  const { baseUrl, getToken, refresh, onUnauthorized, timeoutMs = 15_000 } = options
 
-  return async function http<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return async function http<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
     const token = getToken()
     const headers = new Headers(init.headers)
     if (init.body) headers.set('content-type', 'application/json')
@@ -47,7 +53,10 @@ export function createHttpClient(options: HttpClientOptions): Http {
       clearTimeout(timer)
     }
 
-    if (response.status === 401 && token) onUnauthorized()
+    if (response.status === 401 && token) {
+      if (!retried && refresh && (await refresh())) return http<T>(path, init, true)
+      onUnauthorized()
+    }
     if (!response.ok) {
       const body = (await response.json().catch(() => null)) as { message?: unknown } | null
       const message = typeof body?.message === 'string' ? body.message : `HTTP ${response.status}`

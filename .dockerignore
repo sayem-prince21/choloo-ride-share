@@ -1,0 +1,13 @@
+# Keep the build context small and never send secrets to the Docker daemon.
+**/node_modules
+**/dist
+**/.turbo
+**/.expo
+**/coverage
+**/.env
+**/.env.*
+!**/.env.example
+.git
+apps/rider
+apps/driver
+packages/mobile-core
