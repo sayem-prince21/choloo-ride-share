@@ -1,11 +1,11 @@
 import { TRIP_STATUSES } from '@choloo/types'
-import type { Trip, TripStatus, VehicleType } from '@choloo/types'
+import type { Trip, TripMessage, TripStatus, VehicleType } from '@choloo/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { formatDateTime, formatKm, formatTaka } from '../../shared/lib/format'
 import { useCan } from '../auth/useAdmin'
-import { cancelTrip, listTrips, refundPayment } from './api'
+import { cancelTrip, listTrips, refundPayment, tripMessages } from './api'
 import { TripStatusBadge } from './TripStatusBadge'
 
 const REFRESH_EVERY_MS = 15_000
@@ -19,6 +19,8 @@ export function TripsPage() {
   const status = parseStatus(searchParams.get('status'))
 
   const canCancel = useCan('trips.cancel')
+  const canReadChat = useCan('trips.messages')
+  const [chatTrip, setChatTrip] = useState<Trip>()
   const trips = useQuery({
     queryKey: ['admin', 'trips', status],
     queryFn: () => listTrips({ status }),
@@ -62,6 +64,7 @@ export function TripsPage() {
                 <th className="px-4 py-3 font-medium">Fare</th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium">Payment</th>
+                {canReadChat && <th className="px-4 py-3" />}
                 {canCancel && <th className="px-4 py-3" />}
               </tr>
             </thead>
@@ -83,6 +86,18 @@ export function TripsPage() {
                   <td className="px-4 py-3">
                     <PaymentCell trip={trip} />
                   </td>
+                  {canReadChat && (
+                    <td className="px-4 py-3">
+                      {trip.driver && (
+                        <button
+                          onClick={() => setChatTrip(trip)}
+                          className="whitespace-nowrap text-slate-500 hover:text-emerald-700"
+                        >
+                          Chat
+                        </button>
+                      )}
+                    </td>
+                  )}
                   {canCancel && (
                     <td className="px-4 py-3 text-right">
                       {CANCELLABLE.includes(trip.status) && <CancelTrip trip={trip} />}
@@ -94,7 +109,94 @@ export function TripsPage() {
           </table>
         </div>
       )}
+      {chatTrip && <ChatDialog trip={chatTrip} onClose={() => setChatTrip(undefined)} />}
     </section>
+  )
+}
+
+/**
+ * The rider–driver chat of one trip, for complaints and lost items. Messages load only
+ * after support confirms, because each read is written to the audit log.
+ */
+function ChatDialog({ trip, onClose }: { trip: Trip; onClose: () => void }) {
+  const [confirmed, setConfirmed] = useState(false)
+  const messages = useQuery({
+    queryKey: ['admin', 'trip-messages', trip.id],
+    queryFn: () => tripMessages(trip.id),
+    enabled: confirmed,
+    staleTime: Infinity,
+  })
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Trip chat"
+      className="fixed inset-0 z-20 flex items-center justify-center bg-slate-900/40 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[80vh] w-full max-w-lg flex-col gap-3 rounded-xl bg-white p-5 shadow-xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Trip chat</h2>
+            <p className="text-sm text-slate-500">
+              {trip.pickup.address} → {trip.dropoff.address}
+            </p>
+          </div>
+          <button onClick={onClose} className="text-slate-500 hover:text-slate-800">
+            Close
+          </button>
+        </header>
+        {!confirmed ? (
+          <div className="space-y-3 text-sm text-slate-700">
+            <p>
+              This is a private conversation between the rider and the driver. Open it only to
+              handle a complaint, a safety report or a lost item. Your name and the time are
+              recorded in the audit log.
+            </p>
+            <button
+              onClick={() => setConfirmed(true)}
+              className="rounded-lg bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-700"
+            >
+              Open chat
+            </button>
+          </div>
+        ) : messages.isPending ? (
+          <p className="text-sm text-slate-500">Loading…</p>
+        ) : messages.isError ? (
+          <p className="text-sm text-red-600">{messages.error.message}</p>
+        ) : messages.data.length === 0 ? (
+          <p className="text-sm text-slate-500">No messages in this trip.</p>
+        ) : (
+          <ol className="space-y-2 overflow-y-auto">
+            {messages.data.map((message) => (
+              <ChatLine key={message.id} message={message} />
+            ))}
+          </ol>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function ChatLine({ message }: { message: TripMessage }) {
+  const fromDriver = message.senderRole === 'driver'
+  return (
+    <li className={`flex flex-col ${fromDriver ? 'items-start' : 'items-end'}`}>
+      <span className="text-xs text-slate-400">
+        {fromDriver ? 'Driver' : 'Rider'} · {formatDateTime(message.createdAt)}
+      </span>
+      <span
+        className={`max-w-[85%] rounded-lg px-3 py-1.5 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] ${
+          fromDriver ? 'bg-slate-100 text-slate-800' : 'bg-emerald-50 text-emerald-900'
+        }`}
+      >
+        {message.body}
+      </span>
+    </li>
   )
 }
 

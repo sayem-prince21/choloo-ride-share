@@ -1,5 +1,6 @@
 import type {
   DriverStats,
+  TripMessage,
   MyTripsQuery,
   RateTripInput,
   RequestTripInput,
@@ -35,6 +36,12 @@ export function createTripApi(http: Http) {
     },
     cancel: (id: string) => post<Trip>(`/trips/${id}/cancel`),
     rate: (id: string, input: RateTripInput) => post<Trip>(`/trips/${id}/rating`, input),
+    // Chat (both sides)
+    messages: (id: string) => http<TripMessage[]>(`/trips/${id}/messages`),
+    /** Same key for retries of one message, so a weak network never sends it twice. */
+    sendMessage: (id: string, body: string, idempotencyKey: string) =>
+      post<TripMessage>(`/trips/${id}/messages`, { body }, { 'Idempotency-Key': idempotencyKey }),
+    markRead: (id: string) => post<void>(`/trips/${id}/messages/read`),
     /** The 4-digit code the rider tells the driver at pickup. */
     pickupPin: (id: string) => http<{ pin: string }>(`/trips/${id}/pickup-pin`),
     /** After the trip: pay online. Same key for retries of one attempt. */

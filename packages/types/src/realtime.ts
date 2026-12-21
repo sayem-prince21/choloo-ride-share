@@ -17,6 +17,10 @@ export const REALTIME_EVENTS = {
   forcedOffline: 'driver:forced-offline',
   /** To the rider only, when a driver accepts: the 4-digit pickup PIN (payload: { tripId, pin }). */
   pickupPin: 'trip:pickup-pin',
+  /** A chat message in a trip the user takes part in (payload: TripMessage). */
+  tripMessage: 'trip:message',
+  /** The other person read your messages (payload: MessagesRead). */
+  messagesRead: 'trip:messages-read',
 } as const
 
 export interface TripOffer {

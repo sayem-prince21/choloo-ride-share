@@ -2,6 +2,7 @@ import {
   ApiError,
   Button,
   TextField,
+  TripChat,
   colors,
   formatTaka,
   spacing,
@@ -13,7 +14,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
-import { tripApi } from '../../shared/api'
+import { realtime, tripApi } from '../../shared/api'
 import { DriverPayment } from './DriverPayment'
 
 const CANCELLABLE: Trip['status'][] = ['accepted', 'driver_arrived']
@@ -47,6 +48,9 @@ export function DriverTripScreen({ trip, onDismiss }: { trip: Trip; onDismiss: (
         <Text style={styles.address}>{trip.dropoff.address}</Text>
       </View>
 
+      {trip.status !== 'cancelled' && (
+        <TripChat trip={trip} me="driver" api={tripApi} realtime={realtime} />
+      )}
       {!finished && (
         <Button
           label={t('driverTrip.navigate')}

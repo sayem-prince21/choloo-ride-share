@@ -1,6 +1,7 @@
 import {
   Button,
   FareBreakdownView,
+  TripChat,
   colors,
   formatTaka,
   spacing,
@@ -82,6 +83,9 @@ export function TripScreen({ trip, onDismiss }: TripScreenProps) {
         <Text style={styles.status}>{t(`trip.status.${trip.status}`)}</Text>
         {trip.driver && trip.status !== 'cancelled' && <DriverCard driver={trip.driver} />}
         <PickupPin trip={trip} />
+        {trip.status !== 'cancelled' && (
+          <TripChat trip={trip} me="rider" api={tripApi} realtime={realtime} />
+        )}
 
         <Text style={styles.route}>
           {trip.pickup.address} → {trip.dropoff.address}

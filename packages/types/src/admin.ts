@@ -12,6 +12,8 @@ export type AdminRole = (typeof ADMIN_ROLES)[number]
 export const ADMIN_PERMISSIONS = {
   'trips.view': ['super_admin', 'support'],
   'trips.cancel': ['super_admin', 'support'],
+  /** Reading a trip's private chat (complaints, lost items). Every read is audited. */
+  'trips.messages': ['super_admin', 'support'],
   'drivers.view': ['super_admin', 'support'],
   'drivers.review': ['super_admin'],
   'payments.refund': ['super_admin'],
@@ -51,6 +53,7 @@ export const AUDIT_ACTIONS = [
   'driver.suspended',
   'driver.reinstated',
   'payment.refunded',
+  'trip.messages_viewed',
 ] as const
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 

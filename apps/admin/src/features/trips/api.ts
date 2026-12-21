@@ -1,4 +1,4 @@
-import type { ListTripsQuery, Trip } from '@choloo/types'
+import type { ListTripsQuery, Trip, TripMessage } from '@choloo/types'
 import { http } from '../../shared/api/http'
 
 export function listTrips(query: Partial<ListTripsQuery>): Promise<Trip[]> {
@@ -22,4 +22,9 @@ export function refundPayment(
     // One key per click: a retried click can't refund twice.
     headers: { 'Idempotency-Key': `refund-${paymentId}-${Date.now().toString(36)}` },
   })
+}
+
+/** Reading a trip's chat is recorded in the audit log, so only fetch it on request. */
+export function tripMessages(id: string): Promise<TripMessage[]> {
+  return http(`/admin/trips/${id}/messages`)
 }

@@ -78,6 +78,26 @@ modules/trips/
    machine and recorded in `trip_events`.
 8. After completion the rider can rate the driver once (`POST /trips/:id/rating`).
 
+## In-trip chat
+
+- Rider and driver can message each other from the moment a driver accepts until the ride
+  ends (`accepted`, `driver_arrived`, `in_progress`). Before and after that, sending gets 409;
+  the history stays readable.
+- `GET/POST /trips/:id/messages`, `POST /trips/:id/messages/read`. Only the trip's rider and
+  its assigned driver get in; anyone else gets 404 (no hint the trip exists). Messages are
+  1–500 characters, 20 per minute per user, and `POST` takes an `Idempotency-Key`, so a
+  resend on a weak network never doubles a message.
+- Saving a message and its `trip.message_sent` outbox event happen in one transaction; the
+  relay then sends `trip:message` to both people (the sender's other phones stay in sync) and
+  a push to the other person. Opening the chat marks messages read (`trip:messages-read`).
+- Quick replies ("আমি পৌঁছে গেছি", "জ্যামে আছি…") are one tap, for drivers on a bike.
+- Support can read a trip's chat (`GET /admin/trips/:id/messages`, permission
+  `trips.messages`) for complaints and lost items. The panel asks first, and every read is
+  written to the audit log as `trip.messages_viewed`.
+- **Masked calling is not built yet.** It needs a telephony provider (for example an
+  SSL Wireless or Twilio number pool). It will sit behind a port like SMS does, once the
+  provider is chosen.
+
 ## Realtime and push
 
 - **Sockets.** `RealtimeService` runs Socket.IO on the API's HTTP server at path `/realtime`.

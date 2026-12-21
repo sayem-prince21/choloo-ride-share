@@ -6,6 +6,7 @@ import type { FareBreakdown } from '@choloo/types'
 import {
   ADMIN_ROLES,
   AUDIT_ACTIONS,
+  CHAT_MESSAGE_MAX,
   DRIVER_STATUSES,
   KYC_DOCUMENT_STATUSES,
   KYC_DOCUMENT_TYPES,
@@ -284,6 +285,27 @@ export const tripEvents = pgTable(
     createdAt: createdAt(),
   },
   (table) => [index('trip_events_trip_id_idx').on(table.tripId)],
+)
+
+/**
+ * Rider ↔ driver chat during a trip. Kept with the trip so support can look into a
+ * complaint or a lost item later (each such read is in the audit log).
+ */
+export const tripMessages = pgTable(
+  'trip_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    senderId: uuid('sender_id')
+      .notNull()
+      .references(() => users.id),
+    body: varchar('body', { length: CHAT_MESSAGE_MAX }).notNull(),
+    createdAt: createdAt(),
+    readAt: timestamp('read_at', { withTimezone: true }),
+  },
+  (table) => [index('trip_messages_trip_created_idx').on(table.tripId, table.createdAt)],
 )
 
 /** One row per phone that should receive push notifications for a user. */

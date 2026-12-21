@@ -19,6 +19,7 @@ import { PaymentsModule } from './modules/payments/payments.module.js'
 import { PlacesModule } from './modules/places/places.module.js'
 import { PricingModule } from './modules/pricing/pricing.module.js'
 import { TripsModule } from './modules/trips/trips.module.js'
+import { ChatModule } from './modules/chat/chat.module.js'
 import { UsersModule } from './modules/users/users.module.js'
 
 @Module({
@@ -43,6 +44,7 @@ import { UsersModule } from './modules/users/users.module.js'
     LocationModule,
     DispatchModule,
     TripsModule,
+    ChatModule,
     PlacesModule,
     AuditModule,
     TeamModule,
