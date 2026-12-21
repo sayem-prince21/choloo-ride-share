@@ -9,6 +9,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { realtime, tripApi } from '../../shared/api'
 import { useSession } from '../../shared/session'
 import { OffersList } from '../trip/OffersList'
+import { QuestCards } from './QuestCards'
 import { isOnShift, startShift, stopLocationUpdates, stopShift } from './shift'
 
 const SHIFT_QUERY_KEY = ['shift']
@@ -69,6 +70,7 @@ export function ShiftScreen() {
         loading={online.isPending || goOnline.isPending || goOffline.isPending}
         variant={isOnline ? 'secondary' : 'primary'}
       />
+      <QuestCards />
       <Button
         label={t('earn.title')}
         variant="secondary"

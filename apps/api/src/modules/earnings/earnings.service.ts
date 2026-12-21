@@ -25,6 +25,7 @@ import type { AuthUser } from '../auth/auth.types.js'
 import { PushService } from '../notifications/push.service.js'
 import { depositPostings, payoutPostings } from '../payments/domain/postings.js'
 import { LedgerService } from '../payments/ledger.service.js'
+import { QUEST_BONUS_MEMO } from '../quests/quests.service.js'
 
 type Reader = Pick<Database, 'select' | 'execute'>
 type PayoutRow = typeof payoutRequests.$inferSelect
@@ -84,6 +85,7 @@ export class EarningsService {
       fares: number
       earned: number
       cash: number
+      bonus: number
     }>(sql`
       SELECT ${fromSql} AS "from",
         (SELECT count(*)::int FROM trips WHERE driver_id = ${driverId} AND status = 'completed' AND completed_at >= ${fromSql}) AS trips,
@@ -91,7 +93,10 @@ export class EarningsService {
         (SELECT coalesce(sum(amount_poisha), 0)::int FROM ledger_entries
           WHERE owner_id = ${driverId} AND account = 'driver_earnings' AND direction = 'credit' AND trip_id IS NOT NULL AND created_at >= ${fromSql}) AS earned,
         (SELECT coalesce(sum(amount_poisha), 0)::int FROM ledger_entries
-          WHERE owner_id = ${driverId} AND account = 'driver_cash_held' AND direction = 'debit' AND created_at >= ${fromSql}) AS cash`)
+          WHERE owner_id = ${driverId} AND account = 'driver_cash_held' AND direction = 'debit' AND created_at >= ${fromSql}) AS cash,
+        (SELECT coalesce(sum(amount_poisha), 0)::int FROM ledger_entries
+          WHERE owner_id = ${driverId} AND account = 'driver_earnings' AND direction = 'credit' AND trip_id IS NULL
+            AND memo LIKE ${QUEST_BONUS_MEMO + '%'} AND created_at >= ${fromSql}) AS bonus`)
     const total = totals.rows[0]!
 
     const byDay = await this.db.execute<{ date: string; earned: number; trips: number }>(sql`
@@ -147,6 +152,7 @@ export class EarningsService {
       faresPoisha: total.fares,
       earnedPoisha: total.earned,
       commissionPoisha: Math.max(0, total.fares - total.earned),
+      bonusPoisha: total.bonus,
       cashCollectedPoisha: total.cash,
       days: byDay.rows.map((row) => ({
         date: row.date,

@@ -602,6 +602,50 @@ export const payoutRequests = pgTable(
   ],
 )
 
+/** "N rides in this window → bonus". Counted as rides complete; paid once per driver. */
+export const quests = pgTable(
+  'quests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    titleBn: varchar('title_bn', { length: 80 }).notNull(),
+    titleEn: varchar('title_en', { length: 80 }).notNull(),
+    vehicleTypes: vehicleType('vehicle_types')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+    endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+    targetRides: integer('target_rides').notNull(),
+    rewardPoisha: integer('reward_poisha').notNull(),
+    active: boolean('active').notNull().default(true),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    check('quests_target_positive', sql`${table.targetRides} > 0`),
+    check('quests_reward_positive', sql`${table.rewardPoisha} > 0`),
+    index('quests_window_idx').on(table.active, table.startsAt, table.endsAt),
+  ],
+)
+
+export const questProgress = pgTable(
+  'quest_progress',
+  {
+    questId: uuid('quest_id')
+      .notNull()
+      .references(() => quests.id),
+    driverId: uuid('driver_id')
+      .notNull()
+      .references(() => users.id),
+    rides: integer('rides').notNull().default(0),
+    rewardedAt: timestamp('rewarded_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.questId, table.driverId] })],
+)
+
 /** One row per phone that should receive push notifications for a user. */
 export const deviceTokens = pgTable(
   'device_tokens',

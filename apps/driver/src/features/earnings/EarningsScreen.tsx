@@ -65,6 +65,9 @@ export function EarningsScreen({ phone }: { phone: string }) {
             </Text>
             <Row label={t('earn.fares')} value={taka(data.faresPoisha)} />
             <Row label={t('earn.commission')} value={`−${taka(data.commissionPoisha)}`} />
+            {data.bonusPoisha > 0 && (
+              <Row label={t('earn.bonus')} value={`+${taka(data.bonusPoisha)}`} />
+            )}
             <Row label={t('earn.cash')} value={taka(data.cashCollectedPoisha)} />
           </View>
 

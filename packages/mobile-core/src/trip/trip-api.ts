@@ -1,5 +1,6 @@
 import type {
   AddTrustedContactInput,
+  DriverQuest,
   DriverEarnings,
   EarningsRange,
   PayoutRequest,
@@ -111,6 +112,7 @@ export function createTripApi(http: Http) {
     /** Needs the rider's pickup PIN. */
     start: (id: string, pin: string) => post<Trip>(`/trips/${id}/start`, { pin }),
     myStats: () => http<DriverStats>('/drivers/me/stats'),
+    quests: () => http<DriverQuest[]>('/drivers/me/quests'),
     earnings: (range: EarningsRange) => http<DriverEarnings>(`/drivers/me/earnings?range=${range}`),
     requestPayout: (input: PayoutRequestInput, idempotencyKey: string) =>
       post<PayoutRequest>('/drivers/me/payout-requests', input, {

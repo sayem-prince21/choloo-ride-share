@@ -6,6 +6,7 @@ import {
   depositPostings,
   isBalanced,
   payoutPostings,
+  questBonusPostings,
   refundPostings,
   tripPaymentPostings,
 } from './postings.js'
@@ -190,5 +191,7 @@ describe('driver payouts and deposits', () => {
     expect(isBalanced(depositPostings('d', 2_000))).toBe(true)
     expect(() => payoutPostings('d', 0)).toThrow(RangeError)
     expect(() => depositPostings('d', -1)).toThrow(RangeError)
+    expect(isBalanced(questBonusPostings('d', 20_000))).toBe(true)
+    expect(() => questBonusPostings('d', 0)).toThrow(RangeError)
   })
 })

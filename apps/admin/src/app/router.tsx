@@ -7,6 +7,7 @@ import { RequireAdmin } from '../features/auth/RequireAdmin'
 import { RequirePermission } from '../features/auth/RequirePermission'
 import { PayoutsPage } from '../features/payouts/PayoutsPage'
 import { PromosPage } from '../features/promos/PromosPage'
+import { QuestsPage } from '../features/quests/QuestsPage'
 import { SosPage } from '../features/safety/SosPage'
 import { TeamPage } from '../features/team/TeamPage'
 import { TicketDetailPage } from '../features/tickets/TicketDetailPage'
@@ -86,6 +87,14 @@ export const router = createBrowserRouter([
         element: (
           <RequirePermission permission="payouts.manage">
             <PayoutsPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'quests',
+        element: (
+          <RequirePermission permission="quests.manage">
+            <QuestsPage />
           </RequirePermission>
         ),
       },

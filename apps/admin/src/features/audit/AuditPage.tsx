@@ -25,6 +25,8 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   'payout.paid': 'Paid a driver',
   'payout.rejected': 'Rejected a payout',
   'deposit.recorded': 'Recorded a driver deposit',
+  'quest.created': 'Created a quest',
+  'quest.deactivated': 'Turned off a quest',
 }
 
 export function AuditPage() {
@@ -121,6 +123,9 @@ function describe(entry: AuditEntry): string {
     case 'promo.created':
     case 'promo.deactivated':
       return String(d['code'])
+    case 'quest.created':
+    case 'quest.deactivated':
+      return String(d['title'])
     case 'payout.paid':
       return `${formatTaka(Number(d['amountPoisha']))} · TrxID ${String(d['reference'])}`
     case 'payout.rejected':

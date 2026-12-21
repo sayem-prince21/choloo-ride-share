@@ -49,6 +49,7 @@ import { AuditService } from '../audit/audit.service.js'
 import { DispatchService, OFFER_CHECK } from '../dispatch/dispatch.service.js'
 import { REDISPATCH_FOR_MS } from '../dispatch/domain/offer-terms.js'
 import { LocationService } from '../location/location.service.js'
+import { QuestsService } from '../quests/quests.service.js'
 import { PromoService } from '../wallet/promo.service.js'
 import { WalletService } from '../wallet/wallet.service.js'
 import { PushService } from '../notifications/push.service.js'
@@ -92,6 +93,7 @@ export class TripsService implements OnModuleInit {
     @Inject(REDIS) private readonly redis: Redis,
     private readonly wallet: WalletService,
     private readonly promos: PromoService,
+    private readonly quests: QuestsService,
   ) {}
 
   onModuleInit(): void {
@@ -351,10 +353,11 @@ export class TripsService implements OnModuleInit {
   async complete(tripId: string, driver: AuthUser): Promise<Trip> {
     const row = await this.findRow(tripId)
     this.assertAssignedDriver(row, driver)
-    // Promo, rider credit and referral rewards settle in the same transaction.
-    return this.moveTo(row, 'completed', driver.id, {}, (tx) =>
-      this.wallet.settleAtCompletion(tx, row),
-    )
+    // Promo, credit, referral rewards and quest progress: exactly once, with the status change.
+    return this.moveTo(row, 'completed', driver.id, {}, async (tx) => {
+      await this.wallet.settleAtCompletion(tx, row)
+      await this.quests.recordRide(tx, row)
+    })
   }
 
   /** During the ride the driver marks each stop, in order. */

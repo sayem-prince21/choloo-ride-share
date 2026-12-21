@@ -2,6 +2,12 @@
 export const driverStrings = {
   bn: {
     'earn.title': 'আমার আয়',
+    'earn.bonus': 'কোয়েস্ট বোনাস',
+    'quest.title': 'বোনাস কোয়েস্ট',
+    'quest.progress': '{{rides}} / {{target}} রাইড',
+    'quest.done': 'বোনাস পেয়েছেন ✓',
+    'quest.until': '{{time}} পর্যন্ত',
+    'quest.starts': 'শুরু {{time}}',
     'earn.weOwe': 'চলো আপনাকে দেবে',
     'earn.youOwe': 'আপনাকে চলোকে দিতে হবে (ক্যাশ রাইডের কমিশন)',
     'earn.oweHow': 'চলো-র বিকাশ মার্চেন্ট নম্বরে পাঠিয়ে সাপোর্টকে TrxID জানান।',
@@ -131,6 +137,12 @@ export const driverStrings = {
   },
   en: {
     'earn.title': 'My earnings',
+    'earn.bonus': 'Quest bonuses',
+    'quest.title': 'Bonus quests',
+    'quest.progress': '{{rides}} / {{target}} rides',
+    'quest.done': 'Bonus earned ✓',
+    'quest.until': 'until {{time}}',
+    'quest.starts': 'starts {{time}}',
     'earn.weOwe': 'Choloo owes you',
     'earn.youOwe': 'You owe Choloo (commission on cash rides)',
     'earn.oweHow': "Send it to Choloo's bKash merchant number and tell support the TrxID.",

@@ -20,6 +20,8 @@ export interface DriverEarnings {
   /** The driver's share of those fares (after commission, before any refund). */
   earnedPoisha: number
   commissionPoisha: number
+  /** Quest bonuses paid in the range (on top of ride earnings). */
+  bonusPoisha: number
   /** Cash the driver took from riders in the range. */
   cashCollectedPoisha: number
   /** Last 7 days, oldest first (Dhaka calendar days). */

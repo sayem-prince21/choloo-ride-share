@@ -212,6 +212,21 @@ modules/trips/
 - Every payout, rejection and deposit is written to the audit log. Nothing here moves money
   by itself; automatic bKash disbursement can be added later behind the same steps.
 
+## Driver quests (bonuses)
+
+- Admin (`/admin/quests`, permission `quests.manage`, super admin) creates quests such as
+  "10 rides between 5 and 9 pm → ৳200". Each has Bangla and English titles, a time window,
+  optional vehicle types, a target and a bonus. Turning a quest off stops new rides counting;
+  bonuses already earned stay.
+- A ride counts when it **completes** inside the window, in the same transaction as the
+  status change (`quest_progress` upsert). A ride therefore counts exactly once, and a
+  cancelled ride never counts.
+- Reaching the target pays the bonus once (`rewarded_at` claim): debit
+  `platform_promotions` / credit `driver_earnings`, memo `Quest bonus: …`. A
+  `quest.completed` outbox event sends the driver a push.
+- Drivers see open quests and ones starting within 7 days, with their progress
+  (`GET /drivers/me/quests`), on the home screen. Bonuses show separately in their earnings.
+
 ## Realtime and push
 
 - **Sockets.** `RealtimeService` runs Socket.IO on the API's HTTP server at path `/realtime`.

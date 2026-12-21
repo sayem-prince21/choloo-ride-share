@@ -164,3 +164,16 @@ export function depositPostings(driverId: string, amountPoisha: number): Posting
     { account: 'driver_cash_held', direction: 'credit', amountPoisha, ownerId: driverId },
   ]
 }
+
+/**
+ * A quest bonus: Choloo adds to what it owes the driver.
+ *   debit  platform_promotions        amount
+ *   credit driver_earnings (driver)   amount
+ */
+export function questBonusPostings(driverId: string, amountPoisha: number): Posting[] {
+  if (amountPoisha <= 0) throw new RangeError('Bad bonus amount')
+  return [
+    { account: 'platform_promotions', direction: 'debit', amountPoisha, ownerId: null },
+    { account: 'driver_earnings', direction: 'credit', amountPoisha, ownerId: driverId },
+  ]
+}
