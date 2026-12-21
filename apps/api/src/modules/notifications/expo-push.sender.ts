@@ -1,37 +1,76 @@
-import { Injectable, Logger } from '@nestjs/common'
-import type { PushMessage, PushSender } from './push-sender.js'
+import { Injectable } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
+import type { Env } from '../../config/env.js'
+import { RetryablePushError } from './push-sender.js'
+import type { PushMessage, PushSender, PushTicket } from './push-sender.js'
 
-const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send'
-/** Expo accepts at most 100 messages per request. */
-const BATCH_SIZE = 100
-
-/** Sends through Expo's push service. A failed push is logged, never thrown. */
+/** Sends through Expo's push service (https://docs.expo.dev/push-notifications/sending-notifications/). */
 @Injectable()
 export class ExpoPushSender implements PushSender {
-  private readonly logger = new Logger('Push')
+  constructor(private readonly config: ConfigService<Env, true>) {}
 
-  async send(messages: PushMessage[]): Promise<void> {
-    for (let start = 0; start < messages.length; start += BATCH_SIZE) {
-      const batch = messages.slice(start, start + BATCH_SIZE).map((message) => ({
-        to: message.token,
-        title: message.title,
-        body: message.body,
-        data: message.data,
-        sound: 'default',
-        priority: 'high',
-        channelId: 'trips',
-      }))
-      try {
-        const response = await fetch(EXPO_PUSH_URL, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', accept: 'application/json' },
-          body: JSON.stringify(batch),
-          signal: AbortSignal.timeout(10_000),
-        })
-        if (!response.ok) this.logger.warn(`Expo push answered ${response.status}`)
-      } catch (error) {
-        this.logger.warn(`Expo push failed: ${error instanceof Error ? error.message : error}`)
-      }
+  async send(messages: PushMessage[]): Promise<PushTicket[]> {
+    const body = messages.map((message) => ({
+      to: message.token,
+      title: message.title,
+      body: message.body,
+      data: message.data,
+      sound: 'default',
+      priority: 'high',
+      channelId: 'trips',
+    }))
+    const json = await this.post(this.config.get('EXPO_PUSH_URL', { infer: true }), body)
+    const tickets = (
+      json as { data?: { status: string; id?: string; details?: { error?: string } }[] }
+    ).data
+    if (!Array.isArray(tickets) || tickets.length !== messages.length) {
+      throw new RetryablePushError('Expo answered without one ticket per message')
     }
+    return tickets.map((ticket) =>
+      ticket.status === 'ok' && ticket.id
+        ? { status: 'ok', id: ticket.id }
+        : { status: 'error', error: ticket.details?.error },
+    )
+  }
+
+  async failedReceipts(ticketIds: string[]): Promise<Map<string, string>> {
+    const json = await this.post(this.config.get('EXPO_RECEIPTS_URL', { infer: true }), {
+      ids: ticketIds,
+    })
+    const receipts =
+      (json as { data?: Record<string, { status: string; details?: { error?: string } }> }).data ??
+      {}
+    const failed = new Map<string, string>()
+    for (const [id, receipt] of Object.entries(receipts)) {
+      if (receipt.status === 'error') failed.set(id, receipt.details?.error ?? 'unknown')
+    }
+    return failed
+  }
+
+  private async post(url: string, body: unknown): Promise<unknown> {
+    const token = this.config.get('EXPO_ACCESS_TOKEN', { infer: true })
+    let response: Response
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json',
+          ...(token && { authorization: `Bearer ${token}` }),
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(10_000),
+      })
+    } catch (error) {
+      throw new RetryablePushError(
+        `Expo unreachable: ${error instanceof Error ? error.message : error}`,
+      )
+    }
+    // Rate limited or Expo trouble: worth trying again. Other errors are ours: don't.
+    if (response.status === 429 || response.status >= 500) {
+      throw new RetryablePushError(`Expo answered ${response.status}`)
+    }
+    if (!response.ok) throw new Error(`Expo refused the request (${response.status})`)
+    return response.json()
   }
 }

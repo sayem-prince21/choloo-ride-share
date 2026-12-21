@@ -1,18 +1,25 @@
-import { Inject, Injectable } from '@nestjs/common'
+import { Inject, Injectable, Logger } from '@nestjs/common'
+import type { Queue } from 'bullmq'
 import type { Language, RegisterDeviceInput } from '@choloo/types'
 import { eq, inArray } from 'drizzle-orm'
 import { DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
 import { deviceTokens } from '../../infrastructure/database/schema.js'
-import { PUSH_SENDER } from './push-sender.js'
-import type { PushSender } from './push-sender.js'
+import { PUSH_JOB_OPTIONS, PUSH_QUEUE } from './push-queue.js'
+import { PUSH_BATCH_SIZE } from './push-sender.js'
 import type { Text } from './trip-messages.js'
 
+/**
+ * Pushes go into a Redis queue; the push worker sends them to Expo with retries. The
+ * request that caused a push never waits for Expo, and an Expo outage loses nothing.
+ */
 @Injectable()
 export class PushService {
+  private readonly logger = new Logger('Push')
+
   constructor(
     @Inject(DATABASE) private readonly db: Database,
-    @Inject(PUSH_SENDER) private readonly sender: PushSender,
+    @Inject(PUSH_QUEUE) private readonly queue: Queue,
   ) {}
 
   /** A token belongs to one phone; if another user signs in there, it moves to them. */
@@ -52,9 +59,16 @@ export class PushService {
         const content = text(device.language as Language)
         return content ? [{ token: device.token, ...content, data }] : []
       })
-      if (messages.length > 0) await this.sender.send(messages)
-    } catch {
+      for (let start = 0; start < messages.length; start += PUSH_BATCH_SIZE) {
+        await this.queue.add(
+          'send',
+          { messages: messages.slice(start, start + PUSH_BATCH_SIZE) },
+          PUSH_JOB_OPTIONS,
+        )
+      }
+    } catch (error) {
       // A failed push must never fail the trip action that caused it.
+      this.logger.warn(`Could not queue a push: ${error instanceof Error ? error.message : error}`)
     }
   }
 }

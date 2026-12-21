@@ -243,6 +243,25 @@ modules/trips/
 - The driver app now uses `react-native-maps` like the rider app; set `GOOGLE_MAPS_API_KEY`
   (restricted to `com.choloo.driver`).
 
+## Push notifications: BullMQ queue and worker
+
+- `PushService.notifyUsers` looks up the users' phones and puts the messages on the
+  `push` queue (BullMQ on Redis), in batches of 100. The request that caused the push
+  never waits for Expo. If Redis is down, it logs and moves on; a push never breaks a ride.
+- **`PushWorker`** sends each batch to Expo:
+  - **Retries:** 5 tries with exponential backoff from 5 s, only for provider trouble
+    (network, 429, 5xx). Other errors fail at once. Jobs that give up stay in BullMQ's
+    `failed` set for a week, to look at and retry.
+  - **Dead tokens:** a `DeviceNotRegistered` ticket deletes that phone's token right away.
+  - **Receipts:** accepted tickets are checked `PUSH_RECEIPT_DELAY_MS` later (15 min) for
+    late failures; dead phones found there are removed too.
+- **Where it runs:** with `PUSH_WORKER_ENABLED=true` (the default) the worker runs inside
+  each API copy, and BullMQ hands each job to one of them. To separate it, run
+  `node dist/worker.js` (same image, no HTTP, outbox relay off) and set
+  `PUSH_WORKER_ENABLED=false` on the API copies.
+- Settings: `EXPO_PUSH_URL` / `EXPO_RECEIPTS_URL` (tests point these at a fake),
+  `EXPO_ACCESS_TOKEN` if Expo enhanced push security is on.
+
 ## Realtime and push
 
 - **Sockets.** `RealtimeService` runs Socket.IO on the API's HTTP server at path `/realtime`.

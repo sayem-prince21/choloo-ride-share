@@ -50,6 +50,22 @@ const EnvSchema = z
     DISPATCH_OFFER_SECONDS: z.coerce.number().int().min(3).max(60).default(15),
     /** Platform commission in basis points (2000 = 20%). A placeholder until pricing is decided. */
     PLATFORM_COMMISSION_BPS: z.coerce.number().int().min(0).max(10_000).default(2000),
+    /** Expo push endpoint (override only for tests or a proxy). */
+    EXPO_PUSH_URL: z.url().default('https://exp.host/--/api/v2/push/send'),
+    EXPO_RECEIPTS_URL: z.url().default('https://exp.host/--/api/v2/push/getReceipts'),
+    /** Expo access token, if "enhanced push security" is on for the project. */
+    EXPO_ACCESS_TOKEN: z.string().optional(),
+    /** Run the push worker in this process. Production: one worker process, API copies off. */
+    PUSH_WORKER_ENABLED: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((value) => value === 'true'),
+    /** How long to wait before asking Expo whether pushes reached Apple/Google. */
+    PUSH_RECEIPT_DELAY_MS: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .default(15 * 60_000),
     /** Credit both riders get when a referred friend finishes their first ride (5000 = ৳50). */
     REFERRAL_REWARD_POISHA: z.coerce.number().int().min(0).max(100_000).default(5000),
     /** Most referral rewards one rider can earn per calendar month (stops farming). */
