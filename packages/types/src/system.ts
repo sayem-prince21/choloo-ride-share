@@ -3,6 +3,8 @@ export interface SystemStatus {
   pushQueue: { waiting: number; active: number; delayed: number; failed: number; completed: number }
   /** Worker processes seen in the last minute. */
   workers: { id: string; lastSeen: string }[]
+  /** Read replica: is one set up, is it being used, how far behind is it. */
+  replica: { configured: boolean; healthy: boolean; lagSeconds: number | null }
   outbox: {
     /** Events still to deliver (not dead). */
     pending: number

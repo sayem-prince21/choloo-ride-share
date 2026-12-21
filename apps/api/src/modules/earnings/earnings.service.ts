@@ -17,7 +17,7 @@ import type {
 } from '@choloo/types'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { isUniqueViolation } from '../../common/database/errors.js'
-import { DATABASE } from '../../infrastructure/database/database.module.js'
+import { DATABASE, READ_DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
 import { ledgerEntries, payoutRequests, users } from '../../infrastructure/database/schema.js'
 import { AuditService } from '../audit/audit.service.js'
@@ -56,6 +56,8 @@ const PAID_TEXT = {
 export class EarningsService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
+    /** The earnings report may be a few seconds old; payouts always check the primary. */
+    @Inject(READ_DATABASE) private readonly reader: Database,
     private readonly ledger: LedgerService,
     private readonly audit: AuditService,
     private readonly push: PushService,
@@ -79,7 +81,7 @@ export class EarningsService {
     // Start of the range: midnight in Dhaka, (days − 1) days ago.
     const fromSql = sql`(date_trunc('day', now() AT TIME ZONE 'Asia/Dhaka') - make_interval(days => ${days - 1})) AT TIME ZONE 'Asia/Dhaka'`
 
-    const totals = await this.db.execute<{
+    const totals = await this.reader.execute<{
       from: Date
       trips: number
       fares: number
@@ -99,7 +101,7 @@ export class EarningsService {
             AND memo LIKE ${QUEST_BONUS_MEMO + '%'} AND created_at >= ${fromSql}) AS bonus`)
     const total = totals.rows[0]!
 
-    const byDay = await this.db.execute<{ date: string; earned: number; trips: number }>(sql`
+    const byDay = await this.reader.execute<{ date: string; earned: number; trips: number }>(sql`
       WITH d AS (
         SELECT generate_series(
           date_trunc('day', now() AT TIME ZONE 'Asia/Dhaka') - interval '6 days',
@@ -114,7 +116,7 @@ export class EarningsService {
             AND (completed_at AT TIME ZONE 'Asia/Dhaka')::date = d.date)::int AS trips
       FROM d ORDER BY d.date`)
 
-    const recent = await this.db.execute<{
+    const recent = await this.reader.execute<{
       trip_id: string
       completed_at: Date
       fare: number
@@ -159,7 +161,7 @@ export class EarningsService {
         earnedPoisha: row.earned,
         trips: row.trips,
       })),
-      balancePoisha: await this.balance(driverId),
+      balancePoisha: await this.balance(driverId, this.reader),
       pendingPayout: pending ? toPayout(pending) : null,
       recent: recent.rows.map((row) => ({
         tripId: row.trip_id,

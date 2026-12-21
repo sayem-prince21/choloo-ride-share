@@ -3,7 +3,7 @@ import type { DeadOutboxEvent, FailedJob, SystemStatus } from '@choloo/types'
 import type { Queue } from 'bullmq'
 import type { Redis } from 'ioredis'
 import { and, desc, gte, isNull, sql } from 'drizzle-orm'
-import { DATABASE } from '../../infrastructure/database/database.module.js'
+import { DATABASE, ReplicaRouter } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
 import { outboxEvents } from '../../infrastructure/database/schema.js'
 import { MAX_ATTEMPTS, OutboxService } from '../../infrastructure/outbox/outbox.service.js'
@@ -22,6 +22,7 @@ export class SystemService {
     @Inject(PUSH_QUEUE) private readonly queue: Queue,
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
+    private readonly replica: ReplicaRouter,
   ) {}
 
   async status(): Promise<SystemStatus> {
@@ -51,6 +52,7 @@ export class SystemService {
         completed: counts.completed ?? 0,
       },
       workers: await this.workers(),
+      replica: this.replica.state,
       outbox: {
         pending: outbox?.pending ?? 0,
         oldestPendingSeconds: outbox?.oldest ?? null,

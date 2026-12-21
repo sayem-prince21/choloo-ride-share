@@ -30,7 +30,7 @@ import { routeMeters } from '../../common/geo/haversine.js'
 import { REDIS } from '../../infrastructure/redis/redis.module.js'
 import { Redis } from 'ioredis'
 import { isUniqueViolation } from '../../common/database/errors.js'
-import { DATABASE } from '../../infrastructure/database/database.module.js'
+import { DATABASE, READ_DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
 import {
   payments,
@@ -94,6 +94,8 @@ export class TripsService implements OnModuleInit {
     private readonly wallet: WalletService,
     private readonly promos: PromoService,
     private readonly quests: QuestsService,
+    /** History and admin lists may be a few seconds old: read them from the replica. */
+    @Inject(READ_DATABASE) private readonly reader: Database,
   ) {}
 
   onModuleInit(): void {
@@ -186,7 +188,7 @@ export class TripsService implements OnModuleInit {
 
   /** Newest first. For the admin panel. */
   async listRecent(query: ListTripsQuery): Promise<Trip[]> {
-    const rows = await this.db
+    const rows = await this.reader
       .select()
       .from(trips)
       .where(query.status ? eq(trips.status, query.status) : undefined)
@@ -198,7 +200,7 @@ export class TripsService implements OnModuleInit {
   /** The signed-in rider's or driver's trips, newest first, 20 per page. */
   async listMine(user: AuthUser, query: MyTripsQuery): Promise<Trip[]> {
     const owner = user.role === 'driver' ? trips.driverId : trips.riderId
-    const rows = await this.db
+    const rows = await this.reader
       .select()
       .from(trips)
       .where(

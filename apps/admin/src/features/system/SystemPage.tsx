@@ -41,7 +41,7 @@ export function SystemPage() {
       </header>
 
       {s && (
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
           <Card title="Push workers" warn={s.workers.length === 0}>
             {s.workers.length === 0 ? (
               <p className="text-red-600">No worker running: pushes are waiting.</p>
@@ -61,6 +61,17 @@ export function SystemPage() {
             <p className={s.pushQueue.failed > 0 ? 'font-medium text-red-600' : ''}>
               {s.pushQueue.failed} failed
             </p>
+          </Card>
+          <Card title="Read replica" warn={s.replica.configured && !s.replica.healthy}>
+            {!s.replica.configured ? (
+              <p className="text-slate-500">Not set up: all reads use the primary.</p>
+            ) : s.replica.healthy ? (
+              <p>In use · {s.replica.lagSeconds ?? 0}s behind</p>
+            ) : (
+              <p className="text-red-600">
+                Not used (lag {s.replica.lagSeconds ?? 'unknown'}s): reads go to the primary.
+              </p>
+            )}
           </Card>
           <Card
             title="Outbox"

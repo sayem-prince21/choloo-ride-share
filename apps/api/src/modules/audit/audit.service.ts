@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 import type { AuditAction, AuditEntry, ListAuditQuery } from '@choloo/types'
 import { desc, eq, lt } from 'drizzle-orm'
-import { DATABASE } from '../../infrastructure/database/database.module.js'
+import { DATABASE, READ_DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
 import { auditLog, users } from '../../infrastructure/database/schema.js'
 
@@ -16,7 +16,11 @@ export interface AuditRecord {
 /** Writes and reads the admin audit log. Entries are never edited or deleted. */
 @Injectable()
 export class AuditService {
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    /** The log is read for display only; a few seconds old is fine. */
+    @Inject(READ_DATABASE) private readonly reader: Database,
+  ) {}
 
   /**
    * Pass the transaction (`tx`) the change itself runs in, so the change and its
@@ -27,7 +31,7 @@ export class AuditService {
   }
 
   async list(query: ListAuditQuery): Promise<AuditEntry[]> {
-    const rows = await this.db
+    const rows = await this.reader
       .select({
         entry: auditLog,
         actor: { id: users.id, name: users.name, phone: users.phone },

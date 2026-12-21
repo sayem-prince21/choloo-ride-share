@@ -25,7 +25,7 @@ import type {
 } from '@choloo/types'
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { RateLimiter } from '../../common/rate-limit/rate-limiter.js'
-import { DATABASE } from '../../infrastructure/database/database.module.js'
+import { DATABASE, READ_DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
 import {
   supportTickets,
@@ -60,6 +60,8 @@ export class TicketsService implements OnModuleInit {
 
   constructor(
     @Inject(DATABASE) private readonly db: Database,
+    /** Support's queue list may be a few seconds old; a ticket opened shows its live state. */
+    @Inject(READ_DATABASE) private readonly reader: Database,
     private readonly outbox: OutboxService,
     private readonly push: PushService,
     private readonly realtime: RealtimeService,
@@ -195,7 +197,7 @@ export class TicketsService implements OnModuleInit {
       query.assigned === 'me' ? eq(supportTickets.assignedTo, admin.id) : undefined,
       query.assigned === 'unassigned' ? isNull(supportTickets.assignedTo) : undefined,
     )
-    const rows = await this.db
+    const rows = await this.reader
       .select()
       .from(supportTickets)
       .where(where)

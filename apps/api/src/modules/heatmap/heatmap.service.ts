@@ -4,7 +4,7 @@ import type { Coordinates, HeatCell, Heatmap } from '@choloo/types'
 import type { Redis } from 'ioredis'
 import { sql } from 'drizzle-orm'
 import { haversineMeters } from '../../common/geo/haversine.js'
-import { DATABASE } from '../../infrastructure/database/database.module.js'
+import { READ_DATABASE } from '../../infrastructure/database/database.module.js'
 import type { Database } from '../../infrastructure/database/database.module.js'
 import { REDIS } from '../../infrastructure/redis/redis.module.js'
 import { LocationService } from '../location/location.service.js'
@@ -27,7 +27,8 @@ const DRIVER_MAX_CELLS = 30
 @Injectable()
 export class HeatmapService {
   constructor(
-    @Inject(DATABASE) private readonly db: Database,
+    /** A minute-old city view: the replica is ideal. */
+    @Inject(READ_DATABASE) private readonly db: Database,
     @Inject(REDIS) private readonly redis: Redis,
     private readonly location: LocationService,
   ) {}

@@ -13,6 +13,7 @@ x-env: &env
   # Nginx is the one proxy in front of the API.
   TRUST_PROXY_HOPS: '1'
   DATABASE_URL: postgres://choloo:${POSTGRES_PASSWORD}@postgres:5432/choloo
+  DATABASE_REPLICA_URL: postgres://choloo:${POSTGRES_PASSWORD}@postgres-replica:5432/choloo
   REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
 
 x-api: &api
@@ -79,12 +80,35 @@ services:
       POSTGRES_USER: choloo
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: choloo
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?set REPLICATION_PASSWORD}
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      - ./postgres/primary-init.sh:/docker-entrypoint-initdb.d/10-replication.sh:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U choloo']
       interval: 5s
       retries: 10
+    networks: [data]
+
+  # Read replica (streaming). Put it on its own server/disk in real production; here it
+  # shows the wiring. The API falls back to the primary whenever it is down or behind.
+  postgres-replica:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    entrypoint: ['/replica-entrypoint.sh']
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?set REPLICATION_PASSWORD}
+    volumes:
+      - postgres-replica-data:/var/lib/postgresql/data
+      - ./postgres/replica-entrypoint.sh:/replica-entrypoint.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U choloo']
+      interval: 10s
+      retries: 30
     networks: [data]
 
   redis:
@@ -117,4 +141,5 @@ networks:
 
 volumes:
   postgres-data:
+  postgres-replica-data:
   redis-data:

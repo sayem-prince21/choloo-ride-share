@@ -10,6 +10,10 @@ const EnvSchema = z
     PORT: z.coerce.number().int().positive().default(3000),
     DATABASE_URL: z.url(),
     REDIS_URL: z.url(),
+    /** Optional streaming replica for lag-tolerant reads (history, admin lists, reports). */
+    DATABASE_REPLICA_URL: z.url().optional(),
+    /** Reads go back to the primary while the replica is further behind than this. */
+    REPLICA_MAX_LAG_SECONDS: z.coerce.number().min(1).max(600).default(10),
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
     /** Access tokens are short-lived; apps renew them with a refresh token. */
     JWT_EXPIRES_IN: z.string().default('15m'),

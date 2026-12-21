@@ -107,6 +107,28 @@ the old columns in one go. That is fine only because Choloo has not launched yet
     tries.
   - Every action is in the audit log.
 
+## Read replica
+
+- `postgres-replica` follows the primary by streaming replication. On first start it copies
+  the primary with `pg_basebackup` as the `replicator` role (`REPLICATION_PASSWORD`), then
+  keeps up continuously. Give it its own disk, or better its own server, in real production.
+- **What reads from it:** only data that may be a few seconds old: ride history, the admin
+  trip list, the audit log, the support ticket queue, driver earnings reports and the demand
+  heatmap. Everything else, including any read right after a write in the same flow (active
+  trip, payments, balances before a payout), uses the primary.
+- **Lag and outages:** every API copy checks the replica every 5 s. While it is further
+  behind than `REPLICA_MAX_LAG_SECONDS` (10 s), or unreachable, reads go to the primary.
+  They switch back by themselves once it catches up. Lag is measured from WAL positions, so
+  a quiet primary doesn't count as lag. Admin → System shows whether the replica is in use
+  and its lag.
+- **A database created before this change** didn't run the init script. Run once:
+  ```sql
+  CREATE ROLE replicator WITH REPLICATION LOGIN PASSWORD '<REPLICATION_PASSWORD>';
+  ```
+  and add `host replication replicator samenet scram-sha-256` to the primary's
+  `pg_hba.conf`, then `SELECT pg_reload_conf();`.
+- Without `DATABASE_REPLICA_URL` the API simply reads everything from the primary.
+
 ## Adding capacity
 
 - **More API copies on the same server:** add `api-4: *api` to the compose file and a
