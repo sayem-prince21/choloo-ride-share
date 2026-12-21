@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
 # The edge: Nginx load balancer in front of the API copies, and the admin panel's
-# static files. Build from the repository root:
+# static files. (The admin is built on Debian, not Alpine: Vite ships its native
+# binary for glibc in our lockfile.) Build from the repository root:
 #   docker build -f infra/nginx/Dockerfile -t choloo-edge .
 
-FROM node:22-alpine AS admin
+FROM node:22-slim AS admin
 WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY packages/config/package.json packages/config/
