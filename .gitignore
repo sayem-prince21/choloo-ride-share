@@ -32,3 +32,6 @@ env/*
 .DS_Store
 .idea/
 *.log
+
+# Redis snapshots (may contain OTP codes and session data)
+*.rdb
