@@ -67,6 +67,7 @@ jobs:
 
       - name: Run k6
         run: >-
+          (echo "CPUs: $(nproc)"; vmstat 10 > /tmp/vmstat.log &) &&
           k6 run -e PROFILE=${{ inputs.profile }}
           -e BASE_URLS=http://localhost:3001/api/v1,http://localhost:3002/api/v1
           load/k6/rush-hour.js
@@ -79,6 +80,7 @@ jobs:
             echo "--- $f (errors)"; grep -ai '"level":50\|error' "$f" | tail -20 || true
           done
           curl -s localhost:9461/metrics | grep -E '^choloo_(outbox|push_queue)' || true
+          echo "--- CPU (us sy id) every 10 s"; awk 'NR>2 {print $13, $14, $15}' /tmp/vmstat.log | tr '\n' ';' || true
 
       - uses: actions/upload-artifact@v4
         if: always()

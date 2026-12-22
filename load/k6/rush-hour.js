@@ -18,12 +18,10 @@ import { SharedArray } from 'k6/data'
 import { Counter, Trend } from 'k6/metrics'
 
 const USERS_FILE = __ENV.USERS_FILE || '../users.json'
-const users = new SharedArray('users', () => {
-  const data = JSON.parse(open(USERS_FILE))
-  return [data]
-})
-const riders = () => users[0].riders
-const drivers = () => users[0].drivers
+// One SharedArray per list: k6 hands each VU a copy of the element it reads, so the lists
+// must be the arrays themselves (reading users[0].riders would copy the whole file each time).
+const riderTokens = new SharedArray('riders', () => JSON.parse(open(USERS_FILE)).riders)
+const driverTokens = new SharedArray('drivers', () => JSON.parse(open(USERS_FILE)).drivers)
 const BASES = (__ENV.BASE_URLS || 'http://localhost:8080/api/v1').split(',')
 
 const PROFILES = {
@@ -118,9 +116,8 @@ function rideBody() {
 }
 
 export function driverPing() {
-  const n = drivers().length
-  const i = exec.scenario.iterationInTest % n
-  const token = drivers()[i]
+  const i = exec.scenario.iterationInTest % driverTokens.length
+  const token = driverTokens[i]
   const seconds = (Date.now() - exec.scenario.startTime) / 1000
   const res = http.put(
     `${base(i)}/drivers/me/location`,
@@ -136,19 +133,19 @@ export function driverPing() {
 }
 
 export function quote() {
-  const i = Math.floor(Math.random() * riders().length)
+  const i = Math.floor(Math.random() * riderTokens.length)
   const res = http.post(
     `${base(i)}/trips/quote`,
     JSON.stringify(rideBody()),
-    json(riders()[i], 'quote'),
+    json(riderTokens[i], 'quote'),
   )
   check(res, { 'quote 200': (r) => r.status === 200 && r.json('fare.total') > 0 })
 }
 
 export function bookAndCancel() {
   // Each booking uses its own rider in turn, so one rider never has two rides at once.
-  const i = exec.scenario.iterationInTest % riders().length
-  const token = riders()[i]
+  const i = exec.scenario.iterationInTest % riderTokens.length
+  const token = riderTokens[i]
   const started = Date.now()
   const booked = http.post(
     `${base(i)}/trips`,
@@ -167,8 +164,8 @@ export function bookAndCancel() {
 }
 
 export function history() {
-  const i = Math.floor(Math.random() * riders().length)
-  const res = http.get(`${base(i)}/trips/me`, json(riders()[i], 'history'))
+  const i = Math.floor(Math.random() * riderTokens.length)
+  const res = http.get(`${base(i)}/trips/me`, json(riderTokens[i], 'history'))
   check(res, { 'history 200': (r) => r.status === 200 })
 }
 
@@ -183,9 +180,9 @@ const QUERIES = [
   'airport',
 ]
 export function placeSearch() {
-  const i = Math.floor(Math.random() * riders().length)
+  const i = Math.floor(Math.random() * riderTokens.length)
   const q = QUERIES[Math.floor(Math.random() * QUERIES.length)]
-  const res = http.get(`${base(i)}/places/search?q=${q}`, json(riders()[i], 'places'))
+  const res = http.get(`${base(i)}/places/search?q=${q}`, json(riderTokens[i], 'places'))
   check(res, { 'places 200': (r) => r.status === 200 })
 }
 

@@ -28,6 +28,11 @@ async function bootstrap(): Promise<void> {
 
   await app.init()
   app.get(RealtimeService).attach(app.getHttpServer())
+  // Keep idle connections open longer than Nginx (and load testers) reuse them. With Node's
+  // default 5 s, a request sent on a connection the server is just closing fails (EOF).
+  const server = app.getHttpServer() as import('node:http').Server
+  server.keepAliveTimeout = 65_000
+  server.headersTimeout = 66_000
   await app.listen(config.get('PORT', { infer: true }), '0.0.0.0')
 }
 
