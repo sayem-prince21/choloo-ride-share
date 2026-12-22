@@ -1,0 +1,24 @@
+# Used only by CI's deploy rehearsal (.github/workflows/release.yml) on a throwaway runner:
+# development mode (console SMS instead of a real gateway) and a local S3 for backups.
+x-dev: &dev
+  NODE_ENV: development
+  DATABASE_URL: postgres://choloo:${POSTGRES_PASSWORD}@postgres:5432/choloo
+  DATABASE_REPLICA_URL: postgres://choloo:${POSTGRES_PASSWORD}@postgres-replica:5432/choloo
+  REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+  TRUST_PROXY_HOPS: '1'
+  PORT: '3000'
+
+services:
+  api-1: { environment: { <<: *dev, PUSH_WORKER_ENABLED: 'false' } }
+  api-2: { environment: { <<: *dev, PUSH_WORKER_ENABLED: 'false' } }
+  api-3: { environment: { <<: *dev, PUSH_WORKER_ENABLED: 'false' } }
+  migrate: { environment: { <<: *dev } }
+  worker:
+    environment: { <<: *dev, PUSH_WORKER_ENABLED: 'true', OUTBOX_RELAY_ENABLED: 'false' }
+  backup:
+    environment:
+      BACKUP_S3_ENDPOINT: http://s3:5000
+  # A local stand-in for S3 (moto), only for this rehearsal.
+  s3:
+    image: motoserver/moto:5.1.0
+    networks: [edge]

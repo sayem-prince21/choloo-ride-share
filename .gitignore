@@ -35,3 +35,5 @@ env/*
 
 # Redis snapshots (may contain OTP codes and session data)
 *.rdb
+.deployed-tag
+.previous-tag

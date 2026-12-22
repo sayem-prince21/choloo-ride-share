@@ -4,7 +4,8 @@
 #   cp infra/deploy/env.production.example infra/deploy/.env.production   # fill it in
 #   docker compose -f infra/deploy/docker-compose.prod.yml --env-file infra/deploy/.env.production up -d --build
 #
-# See docs/deployment.md.
+# After that, deploys come from CI (images on ghcr.io) through infra/deploy/deploy.sh.
+# See docs/deployment.md and docs/runbook.md.
 name: choloo-prod
 
 x-env: &env
@@ -20,7 +21,8 @@ x-api: &api
   build:
     context: ../..
     dockerfile: apps/api/Dockerfile
-  image: choloo-api
+  # Built here with --build, or pulled from CI's registry by deploy.sh (CHOLOO_TAG = commit).
+  image: ${CHOLOO_REGISTRY:-local}/choloo-api:${CHOLOO_TAG:-latest}
   restart: unless-stopped
   env_file: .env.production
   environment:
@@ -42,6 +44,9 @@ services:
     build:
       context: ../..
       dockerfile: infra/nginx/Dockerfile
+    # Tagged by its content (deploy.sh), so a deploy that didn't change Nginx or the admin
+    # app doesn't restart the one container every request goes through.
+    image: ${CHOLOO_REGISTRY:-local}/choloo-edge:${CHOLOO_EDGE_TAG:-latest}
     restart: unless-stopped
     ports:
       - '80:80'
@@ -63,6 +68,12 @@ services:
       PUSH_WORKER_ENABLED: 'true'
       OUTBOX_RELAY_ENABLED: 'false'
       OTEL_SERVICE_NAME: choloo-worker
+    # No HTTP API here: healthy when its metrics port answers (the image checks port 3000).
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:9464/metrics']
+      interval: 10s
+      timeout: 3s
+      retries: 3
 
   # Runs once per deploy, before the API copies start.
   migrate:
@@ -132,6 +143,24 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
     networks: [data]
+
+  # Encrypted database backups to S3-compatible storage, every 6 hours by default.
+  # See docs/runbook.md ("Backups"). Needs BACKUP_* and AWS_* in .env.production.
+  backup:
+    build:
+      context: ../..
+      dockerfile: infra/deploy/backup/Dockerfile
+    image: ${CHOLOO_REGISTRY:-local}/choloo-backup:${CHOLOO_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      DATABASE_URL: postgres://choloo:${POSTGRES_PASSWORD}@postgres:5432/choloo
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # data for Postgres, edge to reach the storage on the internet.
+    networks: [data, edge]
+    security_opt: ['no-new-privileges:true']
 
   # Metrics and alerts. The UI is published on the server's localhost only: open it through
   # an SSH tunnel (ssh -L 9090:localhost:9090 server), never on the internet.

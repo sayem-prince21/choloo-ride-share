@@ -1,0 +1,162 @@
+name: Release
+
+# After CI passes on main: build the images, rehearse a real deploy with them on this runner
+# (first deploy, rolling update under traffic, rollback, backup and restore), push them to
+# ghcr.io, then deploy to the server if deploys are turned on.
+#
+# Turning deploys on (docs/runbook.md, "Deploys"):
+#   - repository variable DEPLOY_ENABLED = true
+#   - environment "production" with required reviewers (so each deploy waits for a person)
+#   - its secrets DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS, DEPLOY_PATH
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository_owner }}
+
+jobs:
+  images:
+    name: Build, rehearse and push images
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - id: tag
+        run: echo "tag=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Build images
+        run: |
+          tag=${{ steps.tag.outputs.tag }}
+          edge=$(infra/deploy/edge-tag.sh "$tag")
+          echo "EDGE_TAG=$edge" >> "$GITHUB_ENV"
+          docker build -q -f apps/api/Dockerfile -t "$REGISTRY/choloo-api:$tag" .
+          docker build -q -f infra/deploy/backup/Dockerfile -t "$REGISTRY/choloo-backup:$tag" .
+          docker build -q -f infra/nginx/Dockerfile -t "$REGISTRY/choloo-edge:$edge" .
+          # Same images under a second name, to rehearse an update to a "new" version.
+          docker tag "$REGISTRY/choloo-api:$tag" "$REGISTRY/choloo-api:rehearsal-2"
+          docker tag "$REGISTRY/choloo-backup:$tag" "$REGISTRY/choloo-backup:rehearsal-2"
+
+      - name: Rehearsal settings
+        working-directory: infra/deploy
+        run: |
+          set_here='CHOLOO_REGISTRY|POSTGRES_PASSWORD|REPLICATION_PASSWORD|REDIS_PASSWORD|JWT_SECRET|CORS_ORIGINS|BACKUP_BUCKET|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_DEFAULT_REGION|BACKUP_AGE_RECIPIENT'
+          grep -vE "^($set_here)=" env.production.example > .env.production
+          key=$(docker run --rm --entrypoint age-keygen "$REGISTRY/choloo-backup:rehearsal-2" 2>/dev/null)
+          echo "$key" | grep -v '^#' > /tmp/age-identity.txt
+          pub=$(echo "$key" | sed -n 's/^# public key: //p')
+          cat >> .env.production <<EOF
+          CHOLOO_REGISTRY=$REGISTRY
+          POSTGRES_PASSWORD=$(openssl rand -hex 16)
+          REPLICATION_PASSWORD=$(openssl rand -hex 16)
+          REDIS_PASSWORD=$(openssl rand -hex 16)
+          JWT_SECRET=$(openssl rand -hex 32)
+          CORS_ORIGINS=http://localhost
+          BACKUP_BUCKET=rehearsal-backups
+          AWS_ACCESS_KEY_ID=test
+          AWS_SECRET_ACCESS_KEY=test
+          AWS_DEFAULT_REGION=us-east-1
+          BACKUP_AGE_RECIPIENT=$pub
+          EOF
+
+      - name: 'Rehearsal: first deploy'
+        working-directory: infra/deploy
+        env:
+          CHOLOO_SKIP_PULL: '1'
+          CHOLOO_COMPOSE_EXTRA: rehearsal.override.yml
+        run: |
+          docker compose -f docker-compose.prod.yml -f rehearsal.override.yml --env-file .env.production up -d s3
+          ./deploy.sh ${{ steps.tag.outputs.tag }}
+          for i in $(seq 30); do curl -sf localhost/api/v1/health > /dev/null && break; sleep 2; done
+          curl -sf localhost/api/v1/health
+
+      - name: 'Rehearsal: rolling update and rollback under traffic'
+        working-directory: infra/deploy
+        env:
+          CHOLOO_SKIP_PULL: '1'
+          CHOLOO_COMPOSE_EXTRA: rehearsal.override.yml
+        run: |
+          # 20 requests a second the whole time; every one must succeed.
+          ( while true; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 localhost/api/v1/health)
+              echo "$code" >> /tmp/codes.txt; sleep 0.05
+            done ) &
+          loop=$!
+          docker compose -f docker-compose.prod.yml -f rehearsal.override.yml --env-file .env.production \
+            run --rm --no-deps -e BACKUP_S3_ENDPOINT=http://s3:5000 --entrypoint sh backup -c \
+            'aws --endpoint-url http://s3:5000 s3 mb s3://rehearsal-backups'
+          edge_before=$(docker compose -f docker-compose.prod.yml -f rehearsal.override.yml --env-file .env.production ps -q edge)
+          ./deploy.sh rehearsal-2
+          test "$(cat .deployed-tag)" = rehearsal-2
+          # Nothing in Nginx or the admin app changed, so the edge container was not restarted.
+          test "$(docker compose -f docker-compose.prod.yml -f rehearsal.override.yml --env-file .env.production ps -q edge)" = "$edge_before"
+          ./deploy.sh rollback
+          test "$(cat .deployed-tag)" = ${{ steps.tag.outputs.tag }}
+          kill $loop
+          total=$(wc -l < /tmp/codes.txt); bad=$(grep -vc '^200$' /tmp/codes.txt || true)
+          echo "requests during update and rollback: $total, failed: $bad"
+          test "$total" -gt 100
+          test "$bad" -eq 0
+
+      - name: 'Rehearsal: backup and restore'
+        working-directory: infra/deploy
+        run: |
+          C="docker compose -f docker-compose.prod.yml -f rehearsal.override.yml --env-file .env.production"
+          $C exec -T postgres psql -U choloo -c 'CREATE DATABASE restore_check'
+          $C run --rm --no-deps backup backup.sh rehearsal
+          pass=$(sed -n 's/^POSTGRES_PASSWORD=//p' .env.production | tail -1)
+          $C run --rm --no-deps -v /tmp/age-identity.txt:/run/age.txt:ro \
+            -e BACKUP_AGE_IDENTITY_FILE=/run/age.txt backup \
+            restore.sh latest "postgres://choloo:$pass@postgres:5432/restore_check" | tee /tmp/restore.txt
+          grep -q 'ledger: balanced' /tmp/restore.txt
+
+      - name: Logs on failure
+        if: failure()
+        working-directory: infra/deploy
+        run: docker compose -f docker-compose.prod.yml -f rehearsal.override.yml --env-file .env.production logs --tail 80
+
+      - name: Push images
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push -q "$REGISTRY/choloo-api:${{ steps.tag.outputs.tag }}"
+          docker push -q "$REGISTRY/choloo-backup:${{ steps.tag.outputs.tag }}"
+          docker push -q "$REGISTRY/choloo-edge:$EDGE_TAG"
+
+  deploy:
+    name: Deploy to production
+    needs: images
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    steps:
+      - name: Deploy over SSH
+        env:
+          TAG: ${{ needs.images.outputs.tag }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_deploy "$TARGET" \
+            "cd '$DEPLOY_PATH' && git fetch --quiet origin && git checkout --quiet '$TAG' && infra/deploy/deploy.sh '$TAG'"

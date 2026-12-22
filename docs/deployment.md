@@ -67,8 +67,10 @@ docker compose -f infra/deploy/docker-compose.prod.yml exec postgres \
   purpose: without it nobody could sign in.
 - **Hosting in Bangladesh.** BRTA's ride-sharing guideline requires passenger data to stay
   in the country. Choose the data centre with that in mind.
-- **Backups.** Daily PostgreSQL backups (`pg_dump` or the provider's managed backups),
-  copied off the server, and a restore you have actually tried.
+- **Backups.** Set up the `backup` service (encrypted, every 6 hours, off the server) and
+  do one restore drill before launch: [runbook.md](runbook.md).
+- **Deploys.** After the first deploy, CI builds, rehearses and (once turned on, with
+  approval) deploys every change on `main`: [runbook.md](runbook.md).
 - **Monitoring.** At least: CPU and memory per container, request time and error rate
   from the Nginx log, and an alert when `/api/v1/health/ready` fails.
 
