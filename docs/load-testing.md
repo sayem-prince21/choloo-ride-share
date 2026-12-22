@@ -35,3 +35,20 @@ Run k6 from several machines, or raise `limit_req` on staging for the test.
 
 While it runs, watch Prometheus (see deployment.md, "Monitoring"): request time by route,
 outbox age, push queue and memory show where the limit is.
+
+## Results (GitHub runner, 4 vCPU, 2 API copies + worker, Dec 2026)
+
+| Profile   | Requests/s | Failed | ping p95 | quote p95 | book p95 / p99 | history p95 |
+| --------- | ---------- | ------ | -------- | --------- | -------------- | ----------- |
+| rush      | 178        | 0%     | 4 ms     | 3 ms      | 12 / 20 ms     | 3 ms        |
+| peak (2×) | 357        | 0%     | 3 ms     | 2 ms      | 29 / 172 ms    | 3 ms        |
+
+All thresholds passed. Booking is the first path whose tail grows (dispatch, offers and the
+outbox share one transaction per ride), so watch `book` p99 first when traffic grows.
+
+Two problems this test found and fixed:
+
+- The k6 script read the token file through one SharedArray element, which copies the
+  whole file on every access; at rush load that starved the runner's CPU (p95 1.3 s).
+- Node closed idle connections after 5 s while Nginx and k6 reused them for longer, so some
+  requests failed with EOF. The API now keeps them 65 s (longer than Nginx's).
