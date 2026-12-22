@@ -64,6 +64,17 @@ npm run db:migrate -w @choloo/api        # create the tables
 npm run dev                                    # API on :3000, admin on :5173
 ```
 
+### Try the apps on an Android phone
+
+1. Run the API on your computer as above. Phone and computer on the same Wi-Fi; find the
+   computer's address (`ipconfig` / `ip addr`, e.g. `192.168.0.10`).
+2. GitHub → Actions → **Android test build** → Run workflow, with
+   `http://<that address>:3000/api/v1`. After ~15 minutes the run has two APKs under
+   *Artifacts* (rider and driver; "(Test)" apps that install next to store versions).
+3. Install them (allow "install unknown apps"). Sign-in codes appear in the API's terminal,
+   because development mode prints SMS instead of sending them.
+4. To drive: approve the driver's documents in the admin panel (http://localhost:5173).
+
 In development the API does not send real SMS: sign-in codes are printed in the API log.
 Address search works without any key (a built-in list of Dhaka places); set
 `GOOGLE_MAPS_API_KEY` in `apps/api/.env` for real search.
