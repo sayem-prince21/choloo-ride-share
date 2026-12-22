@@ -139,8 +139,13 @@ jobs:
         run: docker compose -f docker-compose.prod.yml -f rehearsal.override.yml --env-file .env.production logs --tail 80
 
       - name: Push images
+        env:
+          # A token with write:packages, if the workflow's own token is not allowed to
+          # create packages on this account (docs/runbook.md, "Deploys").
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "${GHCR_TOKEN:-${{ secrets.GITHUB_TOKEN }}}" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
+          trap 'echo "::error::ghcr.io refused the push. Allow Actions to write packages (Settings → Actions → General → Workflow permissions: Read and write) or add a GHCR_TOKEN secret with write:packages. See docs/runbook.md."' ERR
           docker push -q "$REGISTRY/choloo-api:${{ steps.tag.outputs.tag }}"
           docker push -q "$REGISTRY/choloo-backup:${{ steps.tag.outputs.tag }}"
           docker push -q "$REGISTRY/choloo-edge:$EDGE_TAG"

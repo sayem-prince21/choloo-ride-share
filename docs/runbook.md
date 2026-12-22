@@ -52,7 +52,13 @@ In the repository settings on GitHub:
   - `DEPLOY_PATH`: `/srv/choloo`.
 - **Variables → `DEPLOY_ENABLED` = `true`**.
 
-Until then, Release still builds, rehearses and pushes images; it just doesn't deploy.
+Release pushes the images with the workflow's own token. If its **Push images** step says
+ghcr.io refused, either set _Settings → Actions → General → Workflow permissions_ to
+"Read and write", or create a classic token with only `write:packages` and add it as the
+repository secret `GHCR_TOKEN`.
+
+Until deploys are on, Release still builds, rehearses and pushes images; it just doesn't
+deploy.
 
 ### Deploy or roll back by hand
 
