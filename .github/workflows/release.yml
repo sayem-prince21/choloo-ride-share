@@ -47,9 +47,12 @@ jobs:
           tag=${{ steps.tag.outputs.tag }}
           edge=$(infra/deploy/edge-tag.sh "$tag")
           echo "EDGE_TAG=$edge" >> "$GITHUB_ENV"
-          docker build -q -f apps/api/Dockerfile -t "$REGISTRY/choloo-api:$tag" .
-          docker build -q -f infra/deploy/backup/Dockerfile -t "$REGISTRY/choloo-backup:$tag" .
-          docker build -q -f infra/nginx/Dockerfile -t "$REGISTRY/choloo-edge:$edge" .
+          # The source label links each new package to this repository, which lets the
+          # workflow's token push to it.
+          label="org.opencontainers.image.source=https://github.com/${{ github.repository }}"
+          docker build -q --label "$label" -f apps/api/Dockerfile -t "$REGISTRY/choloo-api:$tag" .
+          docker build -q --label "$label" -f infra/deploy/backup/Dockerfile -t "$REGISTRY/choloo-backup:$tag" .
+          docker build -q --label "$label" -f infra/nginx/Dockerfile -t "$REGISTRY/choloo-edge:$edge" .
           # Same images under a second name, to rehearse an update to a "new" version.
           docker tag "$REGISTRY/choloo-api:$tag" "$REGISTRY/choloo-api:rehearsal-2"
           docker tag "$REGISTRY/choloo-backup:$tag" "$REGISTRY/choloo-backup:rehearsal-2"
@@ -92,6 +95,7 @@ jobs:
         env:
           CHOLOO_SKIP_PULL: '1'
           CHOLOO_COMPOSE_EXTRA: rehearsal.override.yml
+          CHOLOO_TAG: ${{ steps.tag.outputs.tag }}
         run: |
           # 20 requests a second the whole time; every one must succeed.
           ( while true; do
@@ -117,6 +121,8 @@ jobs:
 
       - name: 'Rehearsal: backup and restore'
         working-directory: infra/deploy
+        env:
+          CHOLOO_TAG: ${{ steps.tag.outputs.tag }}
         run: |
           C="docker compose -f docker-compose.prod.yml -f rehearsal.override.yml --env-file .env.production"
           $C exec -T postgres psql -U choloo -c 'CREATE DATABASE restore_check'
