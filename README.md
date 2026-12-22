@@ -70,7 +70,7 @@ npm run dev                                    # API on :3000, admin on :5173
    computer's address (`ipconfig` / `ip addr`, e.g. `192.168.0.10`).
 2. GitHub → Actions → **Android test build** → Run workflow, with
    `http://<that address>:3000/api/v1`. After ~15 minutes the run has two APKs under
-   *Artifacts* (rider and driver; "(Test)" apps that install next to store versions).
+   _Artifacts_ (rider and driver; "(Test)" apps that install next to store versions).
 3. Install them (allow "install unknown apps"). Sign-in codes appear in the API's terminal,
    because development mode prints SMS instead of sending them.
 4. To drive: approve the driver's documents in the admin panel (http://localhost:5173).
