@@ -327,7 +327,11 @@ export class TripsService implements OnModuleInit {
   async markDriverArrived(tripId: string, driver: AuthUser): Promise<Trip> {
     const row = await this.findRow(tripId)
     this.assertAssignedDriver(row, driver)
-    return this.moveTo(row, 'driver_arrived', driver.id)
+    const trip = await this.moveTo(row, 'driver_arrived', driver.id)
+    await this.location
+      .checkArrival(driver.id, row.id, { lat: row.pickupPoint.y, lng: row.pickupPoint.x })
+      .catch(() => undefined)
+    return trip
   }
 
   /**
@@ -352,17 +356,22 @@ export class TripsService implements OnModuleInit {
         'Wrong PIN. Ask the rider for the 4-digit PIN in their app.',
       )
     }
-    return this.moveTo(row, 'in_progress', driver.id)
+    const trip = await this.moveTo(row, 'in_progress', driver.id)
+    await this.location.resetTrack(row.id).catch(() => undefined)
+    return trip
   }
 
   async complete(tripId: string, driver: AuthUser): Promise<Trip> {
     const row = await this.findRow(tripId)
     this.assertAssignedDriver(row, driver)
     // Promo, credit, referral rewards and quest progress: exactly once, with the status change.
-    return this.moveTo(row, 'completed', driver.id, {}, async (tx) => {
+    const trip = await this.moveTo(row, 'completed', driver.id, {}, async (tx) => {
       await this.wallet.settleAtCompletion(tx, row)
       await this.quests.recordRide(tx, row)
     })
+    // Review only, after the fact: never blocks a ride from completing.
+    await this.location.finishTrack(driver.id, row.id, row.distanceMeters).catch(() => undefined)
+    return trip
   }
 
   /** During the ride the driver marks each stop, in order. */

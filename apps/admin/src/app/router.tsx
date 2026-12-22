@@ -6,6 +6,7 @@ import { LoginPage } from '../features/auth/LoginPage'
 import { RequireAdmin } from '../features/auth/RequireAdmin'
 import { RequirePermission } from '../features/auth/RequirePermission'
 import { DemandPage } from '../features/demand/DemandPage'
+import { GpsPage } from '../features/gps/GpsPage'
 import { PayoutsPage } from '../features/payouts/PayoutsPage'
 import { PromosPage } from '../features/promos/PromosPage'
 import { QuestsPage } from '../features/quests/QuestsPage'
@@ -105,6 +106,14 @@ export const router = createBrowserRouter([
         element: (
           <RequirePermission permission="trips.view">
             <DemandPage />
+          </RequirePermission>
+        ),
+      },
+      {
+        path: 'gps',
+        element: (
+          <RequirePermission permission="drivers.view">
+            <GpsPage />
           </RequirePermission>
         ),
       },

@@ -46,6 +46,8 @@ export function ShiftScreen() {
       <Text style={styles.title}>{isOnline ? t('shift.online') : t('shift.offline')}</Text>
       <Text style={styles.hint}>{isOnline ? t('shift.onlineHint') : t('shift.offlineHint')}</Text>
       {permissionDenied && <Text style={styles.error}>{t('shift.needPermission')}</Text>}
+      {goOnline.data === 'fake-gps' && <Text style={styles.error}>{t('shift.fakeGps')}</Text>}
+      {goOnline.data === 'held' && <Text style={styles.error}>{t('shift.gpsHold')}</Text>}
       {forcedOffline && !isOnline && <Text style={styles.error}>{t('shift.forcedOffline')}</Text>}
       {stats.data?.acceptanceRate != null && (
         <Text style={styles.stats}>

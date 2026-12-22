@@ -115,6 +115,10 @@ export const driverStrings = {
     'shift.forcedOffline':
       'পরপর ৩টি অনুরোধের উত্তর না দেওয়ায় আপনাকে অফলাইন করা হয়েছে। প্রস্তুত হলে আবার অনলাইনে যান।',
     'shift.acceptance': 'গত ৩০ দিনে অনুরোধ গ্রহণের হার: {{percent}}%',
+    'shift.fakeGps':
+      'আপনার ফোনে ভুয়া লোকেশনের (Fake GPS / mock location) অ্যাপ চালু আছে। সেটি বন্ধ করে আবার অনলাইনে যান।',
+    'shift.gpsHold':
+      'লোকেশন যাচাইয়ের জন্য আপনার অ্যাকাউন্ট সাময়িকভাবে বন্ধ আছে। অনুগ্রহ করে চলো সাপোর্টে যোগাযোগ করুন।',
     'driverTrip.pinLabel': 'যাত্রীর ৪ সংখ্যার পিন',
     'driverTrip.stop': 'স্টপ {{n}}',
     'driverTrip.stopDone': 'পৌঁছানো হয়েছে',
@@ -261,6 +265,8 @@ export const driverStrings = {
     'shift.forcedOffline':
       'You missed 3 requests in a row, so we took you offline. Go online again when you are ready.',
     'shift.acceptance': 'Acceptance rate, last 30 days: {{percent}}%',
+    'shift.fakeGps': 'A fake GPS (mock location) app is on. Turn it off, then go online again.',
+    'shift.gpsHold': 'Your account is paused for a location check. Please contact Choloo support.',
     'driverTrip.pinLabel': "Rider's 4-digit PIN",
     'driverTrip.stop': 'Stop {{n}}',
     'driverTrip.stopDone': 'reached',

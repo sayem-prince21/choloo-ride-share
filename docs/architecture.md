@@ -383,6 +383,13 @@ Production layout, load balancing and scaling are in [deployment.md](deployment.
 - **Live locations in Redis, not PostgreSQL.** A ping every 4 seconds from every driver would
   swamp the database, and an old position is worthless.
 - **Money in integer poisha.** Floating-point taka cannot add up exactly.
+- **Fake GPS: refuse what is impossible, flag what is doubtful.** Pings from a mock-location
+  app, outside Bangladesh, or faster than 140 km/h (against the last ping and a 1-minute
+  anchor, so small hops are caught too) are refused and count as strikes; five in a day keep
+  the driver offline until support releases them (Admin → GPS). "Arrived" far from the
+  pickup and rides where the phone didn't move are only flagged, because Dhaka's buildings
+  make GPS wobble and a wrong block would cost an honest driver a day's income. The service
+  area check is a box around Bangladesh, so it catches foreign positions, not border areas.
 - **Metrics on a separate port, telemetry opt-in.** `/metrics` never shares the public port,
   so it can't leak through Nginx. Traces and Sentry are off until their variables are set,
   and both are configured to drop personal data (phones, codes, tokens) by default.

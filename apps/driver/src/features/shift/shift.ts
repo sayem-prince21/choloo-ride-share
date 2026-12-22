@@ -1,3 +1,4 @@
+import { ApiError } from '@choloo/mobile-core'
 import * as Location from 'expo-location'
 import { http } from '../../shared/api'
 import { LOCATION_TASK } from './location-task'
@@ -6,7 +7,11 @@ import { LOCATION_TASK } from './location-task'
 const UPDATE_EVERY_MS = 4000
 const MIN_DISTANCE_METERS = 10
 
-export type StartShiftResult = 'started' | 'permission-denied'
+/**
+ * - fake-gps: the phone's position comes from a "mock location" app (Android).
+ * - held: the account is paused for a location check after repeated fake-GPS signs.
+ */
+export type StartShiftResult = 'started' | 'permission-denied' | 'fake-gps' | 'held'
 
 export async function startShift(notification: {
   title: string
@@ -17,8 +22,17 @@ export async function startShift(notification: {
   const background = await Location.requestBackgroundPermissionsAsync()
   if (background.status !== 'granted') return 'permission-denied'
 
+  // Catch a fake GPS app before going online, instead of after the server refuses pings.
+  const here = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+  if (here.mocked) return 'fake-gps'
+
   // Lifts a "taken offline for missed requests" mark, if there is one.
-  await http('/drivers/me/location/online', { method: 'POST' })
+  try {
+    await http('/drivers/me/location/online', { method: 'POST' })
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) return 'held'
+    throw error
+  }
 
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
     accuracy: Location.Accuracy.High,

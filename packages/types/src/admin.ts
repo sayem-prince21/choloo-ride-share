@@ -26,6 +26,8 @@ export const ADMIN_PERMISSIONS = {
   /** Pay drivers out and record their deposits: money leaves or enters the business. */
   'payouts.manage': ['super_admin'],
   'quests.manage': ['super_admin'],
+  /** Let a driver held for fake GPS drive again. */
+  'drivers.gps_release': ['super_admin', 'support'],
   /** See and retry failed background work. */
   'system.manage': ['super_admin'],
   'team.manage': ['super_admin'],
@@ -78,6 +80,7 @@ export const AUDIT_ACTIONS = [
   'job.retried',
   'job.discarded',
   'outbox.retried',
+  'driver.gps_hold_released',
 ] as const
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]
 

@@ -52,6 +52,8 @@ TaskManager.defineTask<LocationTaskData>(LOCATION_TASK, async ({ data, error }) 
     lng: latest.coords.longitude,
     heading: latest.coords.heading ?? undefined,
     speed: latest.coords.speed ?? undefined,
+    // Android only; the server refuses these and counts them against the driver.
+    mocked: latest.mocked ?? undefined,
   }
 
   try {
@@ -59,8 +61,10 @@ TaskManager.defineTask<LocationTaskData>(LOCATION_TASK, async ({ data, error }) 
     failures = 0
     nextTryAt = 0
   } catch (error) {
-    if (error instanceof ApiError && error.status === 409) {
-      // The driver was taken offline (missed requests): stop GPS until they go online again.
+    // 409: taken offline (missed requests). 403: paused for a location check.
+    // 422: the location was refused as fake. In all three, stop GPS until the driver taps
+    // "Go online" again, which says why (sending more would only add strikes).
+    if (error instanceof ApiError && [403, 409, 422].includes(error.status)) {
       await Location.stopLocationUpdatesAsync(LOCATION_TASK).catch(() => undefined)
       return
     }

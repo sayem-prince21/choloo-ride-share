@@ -148,6 +148,13 @@
       "when": 1797876950048,
       "tag": "0020_partition-trip-events-audit-log",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797882154247,
+      "tag": "0021_gps-flags",
+      "breakpoints": true
     }
   ]
 }

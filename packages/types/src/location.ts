@@ -19,6 +19,8 @@ export const DriverLocationUpdateSchema = CoordinatesSchema.extend({
   heading: z.number().min(0).max(360).optional(),
   /** Speed in metres per second, if the phone knows it. */
   speed: z.number().min(0).optional(),
+  /** Android marks positions that come from a "mock location" (fake GPS) app. */
+  mocked: z.boolean().optional(),
 })
 export type DriverLocationUpdate = z.infer<typeof DriverLocationUpdateSchema>
 

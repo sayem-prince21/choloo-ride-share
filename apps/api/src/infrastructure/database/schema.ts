@@ -6,6 +6,7 @@ import type { FareBreakdown } from '@choloo/types'
 import {
   ADMIN_ROLES,
   AUDIT_ACTIONS,
+  GPS_FLAG_KINDS,
   CHAT_MESSAGE_MAX,
   DRIVER_STATUSES,
   KYC_DOCUMENT_STATUSES,
@@ -51,6 +52,7 @@ import {
 export const userRole = pgEnum('user_role', USER_ROLES)
 export const adminRole = pgEnum('admin_role', ADMIN_ROLES)
 export const auditAction = pgEnum('audit_action', AUDIT_ACTIONS)
+export const gpsFlagKind = pgEnum('gps_flag_kind', GPS_FLAG_KINDS)
 export const vehicleType = pgEnum('vehicle_type', VEHICLE_TYPES)
 export const driverStatus = pgEnum('driver_status', DRIVER_STATUSES)
 export const tripStatus = pgEnum('trip_status', TRIP_STATUSES)
@@ -109,6 +111,8 @@ export const drivers = pgTable('drivers', {
   kycSubmittedAt: timestamp('kyc_submitted_at', { withTimezone: true }),
   kycReviewedBy: uuid('kyc_reviewed_by').references(() => users.id),
   kycReviewedAt: timestamp('kyc_reviewed_at', { withTimezone: true }),
+  /** Set when repeated fake-GPS signs keep the driver offline until an admin releases them. */
+  gpsHoldSince: timestamp('gps_hold_since', { withTimezone: true }),
   createdAt: createdAt(),
 })
 
@@ -908,5 +912,27 @@ export const ledgerEntries = pgTable(
     index('ledger_entries_transaction_idx').on(table.transactionId),
     index('ledger_entries_owner_account_idx').on(table.ownerId, table.account, table.createdAt),
     check('ledger_entries_amount_positive', sql`${table.amountPoisha} > 0`),
+  ],
+)
+
+/** Suspicious driver locations (fake GPS). Rows are kept as evidence; see packages/types/src/gps.ts. */
+export const gpsFlags = pgTable(
+  'gps_flags',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    driverId: uuid('driver_id')
+      .notNull()
+      .references(() => drivers.userId, { onDelete: 'cascade' }),
+    kind: gpsFlagKind('kind').notNull(),
+    tripId: uuid('trip_id').references(() => trips.id, { onDelete: 'set null' }),
+    details: jsonb('details')
+      .$type<Record<string, number | string | boolean>>()
+      .notNull()
+      .default({}),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index('gps_flags_driver_created_idx').on(table.driverId, table.createdAt),
+    index('gps_flags_created_idx').on(table.createdAt),
   ],
 )
