@@ -1,0 +1,70 @@
+name: Android test build
+
+# Builds installable test APKs of the rider and driver apps (no Expo account needed).
+# Run by hand: Actions → Android test build → Run workflow, with the API address the phones
+# should use, e.g. http://192.168.0.10:3000/api/v1 for the API on your computer over Wi-Fi.
+# The APKs are under the run's Artifacts. They are signed with a test key: fine to install
+# on your own phones, not for the Play Store (that build uses eas.json's production profile).
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: 'API address for the apps (e.g. http://192.168.0.10:3000/api/v1)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: ${{ matrix.app }} APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [rider, driver]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - run: npx turbo run build --filter=@choloo/types --filter=@choloo/mobile-core
+
+      - name: Generate the Android project
+        working-directory: apps/${{ matrix.app }}
+        env:
+          APP_VARIANT: preview
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build the APK
+        working-directory: apps/${{ matrix.app }}/android
+        env:
+          APP_VARIANT: preview
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          NODE_ENV: production
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Name the file
+        run: |
+          mkdir -p out
+          cp apps/${{ matrix.app }}/android/app/build/outputs/apk/release/app-release.apk \
+            "out/choloo-${{ matrix.app }}-test-${GITHUB_SHA::7}.apk"
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: choloo-${{ matrix.app }}-test-apk
+          path: out/*.apk
+          retention-days: 14
