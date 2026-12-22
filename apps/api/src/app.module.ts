@@ -37,7 +37,9 @@ import { UsersModule } from './modules/users/users.module.js'
     // Infrastructure: shared by every feature module.
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     LoggerModule.forRoot({
-      pinoHttp: { level: process.env.NODE_ENV === 'production' ? 'info' : 'debug' },
+      pinoHttp: {
+        level: process.env.LOG_LEVEL ?? (process.env.NODE_ENV === 'production' ? 'info' : 'debug'),
+      },
     }),
     DatabaseModule,
     RedisModule,

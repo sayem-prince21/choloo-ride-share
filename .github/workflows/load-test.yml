@@ -1,0 +1,90 @@
+name: Load test
+
+# Run by hand: Actions → Load test → Run workflow (or `gh workflow run load-test.yml -f profile=rush`).
+# Two API copies and a worker on one GitHub runner (4 vCPU), against Postgres and Redis.
+# The numbers are a floor for one small machine, not production capacity.
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: 'smoke (1 min, ~8% of rush), rush (5 min) or peak (5 min, 2x rush)'
+        required: true
+        default: rush
+        type: choice
+        options: [smoke, rush, peak]
+
+jobs:
+  k6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: choloo
+          POSTGRES_PASSWORD: choloo
+          POSTGRES_DB: choloo
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U choloo" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+    env:
+      NODE_ENV: development
+      LOG_LEVEL: warn
+      DATABASE_URL: postgres://choloo:choloo@localhost:5432/choloo
+      REDIS_URL: redis://localhost:6379
+      # A throwaway secret for this run only.
+      JWT_SECRET: load-test-only-${{ github.run_id }}-0123456789abcdef0123456789
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx turbo run build --filter=@choloo/api
+      - run: npm run db:migrate -w @choloo/api
+
+      - name: Start 2 API copies and the worker
+        working-directory: apps/api
+        run: |
+          for port in 3001 3002; do
+            PORT=$port METRICS_PORT=$((port + 6460)) PUSH_WORKER_ENABLED=false \
+              nohup node --import ./dist/telemetry.js dist/main.js > /tmp/api-$port.log 2>&1 &
+          done
+          METRICS_PORT=9469 PUSH_WORKER_ENABLED=true OUTBOX_RELAY_ENABLED=false \
+            nohup node --import ./dist/telemetry.js dist/worker.js > /tmp/worker.log 2>&1 &
+          for port in 3001 3002; do
+            for i in $(seq 60); do curl -sf localhost:$port/api/v1/health/live > /dev/null && break; sleep 1; done
+          done
+
+      - name: Seed load-test riders and drivers
+        run: node load/seed.mjs --riders 3000 --drivers 1000 > load/users.json
+
+      - uses: grafana/setup-k6-action@v1
+
+      - name: Run k6
+        run: >-
+          k6 run -e PROFILE=${{ inputs.profile }}
+          -e BASE_URLS=http://localhost:3001/api/v1,http://localhost:3002/api/v1
+          load/k6/rush-hour.js
+
+      - name: Summary
+        if: always()
+        run: |
+          [ -f load/summary.md ] && cat load/summary.md >> "$GITHUB_STEP_SUMMARY"
+          for f in /tmp/api-3001.log /tmp/api-3002.log /tmp/worker.log; do
+            echo "--- $f (errors)"; grep -ai '"level":50\|error' "$f" | tail -20 || true
+          done
+          curl -s localhost:9461/metrics | grep -E '^choloo_(outbox|push_queue)' || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k6-${{ inputs.profile }}
+          path: |
+            load/summary.md
+            load/summary.json
+            /tmp/*.log

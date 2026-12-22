@@ -42,6 +42,8 @@ const EnvSchema = z
     GOOGLE_PLACES_URL: z.url().default('https://places.googleapis.com/v1/places:searchText'),
     BARIKOI_API_KEY: z.string().min(1).optional(),
     BARIKOI_BASE_URL: z.url().default('https://barikoi.xyz'),
+    /** Log detail; default info in production, debug elsewhere (e.g. warn for load tests). */
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
     /** Prometheus metrics port, private network only (not behind Nginx). 0 turns it off. */
     METRICS_PORT: z.coerce.number().int().min(0).max(65535).default(9464),
     /**
